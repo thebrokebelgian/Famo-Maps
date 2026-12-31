@@ -91,6 +91,12 @@ class NodeNet(private val numbers: Array<String>, private val lat: DoubleArray, 
             NodeNet(numbers, lat, lon, a, b, metres)
         }
 
+        /** Knooppunten waar de route enkel naartoe rijdt om meteen om te keren. */
+        fun spurs(route: Route, via: List<Pair<String, Point>>): Set<Int> = route.turns.filter { it.side == Side.AROUND }.flatMap { t ->
+            val here = route.pointAt(t.at)
+            via.indices.filter { Geo.metres(via[it].second, here) < 8 }
+        }.toSet()
+
         /** Zoekt waar de route langs elke knoop komt. Twee punten van hetzelfde kruispunt worden één knooppunt. */
         fun marks(route: Route, nodes: List<Pair<String, Point>>): List<NodeMark> {
             val out = ArrayList<NodeMark>()

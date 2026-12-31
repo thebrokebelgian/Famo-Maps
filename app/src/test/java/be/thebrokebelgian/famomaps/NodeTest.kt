@@ -50,12 +50,18 @@ class NodeTest {
         assertTrue(m.zipWithNext().all { (a, b) -> a.at < b.at })
     }
 
+    @Test fun heenEnTerugNaarEenBord() {
+        // Even naar het noorden en terug voor knooppunt 7, dan verder naar het oosten.
+        val r = Route(listOf(Point(51.0, 3.7), Point(51.0, 3.71), Point(51.0003, 3.71), Point(51.0, 3.71), Point(51.0, 3.72)), FloatArray(5), listOf(Turn(Side.AROUND, Geo.metres(Point(51.0, 3.7), Point(51.0, 3.71)) + Geo.metres(Point(51.0, 3.71), Point(51.0003, 3.71)), 2), Turn(Side.ARRIVE, 1470.0, 4)), 0, 300, Flavour.BIKE_NODES, emptyMap(), 0, 0)
+        assertEquals(setOf(1), NodeNet.spurs(r, listOf("5" to Point(51.0, 3.7), "7" to Point(51.0003, 3.71), "9" to Point(51.0, 3.72))))
+    }
+
     @Test fun stemNoemtKnooppunten() {
-        val r = route(Point(51.0, 3.7), Point(51.0, 3.71), Point(51.01, 3.71)).let { it.with(listOf(NodeMark("12", 200.0, it.pointAt(200.0)), NodeMark("34", it.length - 300, it.pointAt(it.length - 300)))) }
+        val r = route(Point(51.0, 3.7), Point(51.0, 3.71), Point(51.01, 3.71)).let { it.with(listOf(NodeMark("12", 200.0, it.pointAt(200.0)), NodeMark("04", it.length - 300, it.pointAt(it.length - 300)))) }
         val g = Guide(r); val said = ArrayList<String>()
         var m = 0.0; var t = 0L
         while (m < r.length) { g.update(r.pointAt(m), 5f, 5f, t).say?.let { said += it }; m += 5; t += 1000 }
-        assertEquals(1, said.count { "Knooppunt 12. Volg 34." in it }); assertEquals(1, said.count { "Knooppunt 34. Dat is je laatste knooppunt." in it })
+        assertEquals(1, said.count { "Knooppunt 12. Volg 4." in it }); assertEquals(1, said.count { "Knooppunt 4. Dat is je laatste knooppunt." in it })
         // Met straatnamen blijven de knooppunten staan, en wie midden in de route begint, hoort de vorige niet meer.
         assertEquals(2, r.named(emptyMap()).nodes.size)
         val late = Guide(r); assertFalse(late.update(r.pointAt(700.0), 5f, 5f, 0).say.orEmpty().contains("Knooppunt"))

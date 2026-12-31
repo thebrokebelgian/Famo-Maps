@@ -49,7 +49,9 @@ class Guide(val route: Route) {
         announced = i
         if (!fresh) return null
         val next = route.nodes.getOrNull(i + 1)
-        return "Knooppunt ${route.nodes[i].number}. " + if (next != null) "Volg ${next.number}." else "Dat is je laatste knooppunt."
+        // Op het bord staat 03, maar je zegt drie.
+        fun say(n: NodeMark) = n.number.trimStart('0').ifEmpty { "0" }
+        return "Knooppunt ${say(route.nodes[i])}. " + if (next != null) "Volg ${say(next)}." else "Dat is je laatste knooppunt."
     }
     private var announced = -1
 

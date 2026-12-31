@@ -73,13 +73,22 @@ class Router(private val context: Context, private val tiles: Tiles) {
     /** Een route langs vaste knooppunten [via], als nummer en plaats. */
     suspend fun through(from: Point, via: List<Pair<String, Point>>, to: Point, flavour: Flavour, heading: Int? = null): Route = turn.withLock {
         if (via.isEmpty() && Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
+        val route = along(from, via, to, flavour, heading)
+        val spurs = NodeNet.spurs(route, via)
+        if (spurs.isEmpty()) return@withLock route
+        // Het knooppunt ligt net naast het kruispunt en de route rijdt er even heen en terug. Zonder die plek komt ze er meestal toch langs.
+        val calm = try { along(from, via.filterIndexed { i, _ -> i !in spurs }, to, flavour, heading).let { it.with(NodeNet.marks(it, via)) } } catch (_: IOException) { return@withLock route }
+        if (calm.nodes.size >= route.nodes.size && NodeNet.spurs(calm, via).size < spurs.size) calm else route
+    }
+
+    private suspend fun along(from: Point, via: List<Pair<String, Point>>, to: Point, flavour: Flavour, heading: Int?): Route {
         // Twee keer dezelfde plek na elkaar kan de motor niet aan.
         val stops = ArrayList<Point>().apply { add(from); via.forEach { if (Geo.metres(last(), it.second) >= 15) add(it.second) }; if (Geo.metres(last(), to) >= 15 || size < 2) add(to) }
         val json = if (offline(*stops.toTypedArray())) try { local(stops, flavour, heading) } catch (e: RouteError) {
             // De weg kan door een vak lopen dat niet gedownload is; online lukt het dan misschien wel.
             try { online(stops, flavour) } catch (_: IOException) { throw e }
         } else online(stops, flavour)
-        withContext(Dispatchers.Default) { try { Route.parse(json, flavour).let { if (via.isEmpty()) it else it.with(NodeNet.marks(it, via)) } } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
+        return withContext(Dispatchers.Default) { try { Route.parse(json, flavour).let { if (via.isEmpty()) it else it.with(NodeNet.marks(it, via)) } } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
     }
 
     /** Voegt straatnamen toe. De tegels die daarvoor nodig zijn, blijven meteen bewaard voor onderweg. */

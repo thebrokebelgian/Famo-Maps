@@ -61,9 +61,9 @@ object MapStyle {
         layers += layer("grond", "background", null, null) { paint("background-color" to ink.ground) }
         if (satellite) photo(layers) else land(layers, ink, base == BaseMap.TOPO, dark)
         roads(layers, ink, satellite, base == BaseMap.TOPO)
-        layers += layer("$NODE_PREFIX-lijn", "line", NODE_PREFIX, "traject", null, 8.0) {
+        layers += layer("$NODE_PREFIX-lijn", "line", NODE_PREFIX, "traject", null, 9.2) {
             layout("visibility" to if (nodes) "visible" else "none", "line-cap" to "round", "line-join" to "round")
-            paint("line-color" to nodeColor(dark || satellite), "line-width" to zoom(1.4, 8 to .7, 11 to 1.6, 14 to 3.4, 17 to 6.0), "line-opacity" to .75)
+            paint("line-color" to nodeColor(dark || satellite), "line-width" to zoom(1.4, 9 to .8, 11 to 1.6, 14 to 3.4, 17 to 6.0), "line-opacity" to zoom(1.0, 9 to .4, 11 to .75))
         }
         RailMode.entries.forEach { rail(layers, it, dark || satellite, it == rail) }
         labels(layers, ink, base == BaseMap.TOPO)

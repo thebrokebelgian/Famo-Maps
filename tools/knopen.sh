@@ -14,10 +14,10 @@ done
 osmium merge --no-progress -O -o "$work/alles.pbf" "$work"/{belgium,netherlands,luxembourg,germany,france}.pbf
 mkdir -p app/src/main/assets
 python3 tools/knopen.py "$work/alles.pbf" "$work/knopen.bin" "$work/knopen.geojsonl"
-tippecanoe --quiet --force -o "$work/knopen.pmtiles" -P --minimum-zoom=8 --maximum-zoom=13 --simplification=4 \
+tippecanoe --quiet --force -o "$work/knopen.pmtiles" -P --minimum-zoom=9 --maximum-zoom=12 --simplification=4 \
     --drop-rate=1 --no-feature-limit --no-tile-size-limit --attribution '© OpenStreetMap' "$work/knopen.geojsonl"
-n=$(tippecanoe-decode "$work/knopen.pmtiles" 13 4180 2741 | grep -c '"nr"' || true)
-echo "Gent: $n knooppunten op zoom 13"
+n=$(tippecanoe-decode "$work/knopen.pmtiles" 12 2090 1370 | grep -c '"nr"' || true)
+echo "Gent: $n knooppunten op zoom 12"
 [ "$n" -ge 1 ] || { echo "Geen knooppunten bij Gent" >&2; exit 1; }
 mv "$work/knopen.bin" "$work/knopen.pmtiles" app/src/main/assets/
 ls -l app/src/main/assets/knopen.*
