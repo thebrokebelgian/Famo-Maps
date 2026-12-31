@@ -31,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -71,12 +73,13 @@ fun FamoApp(ui: Ui) {
     var searching by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val start = remember { ui.start.let { CameraPosition.Builder().target(LatLng(it.first, it.second)).zoom(it.third).build() } }
+    LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     LaunchedEffect(dark, ui.base, ui.rail, ui.railMode) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }) }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().layerBackdrop(content)) {
-                FamoMap(ui.control, ui.tiles, start)
+                FamoMap(ui.control, ui.tiles, start, dark)
                 AnimatedVisibility(ui.tab != Tab.MAP, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
                     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }) {
                         Box(Modifier.fillMaxSize().layerBackdrop(scene).scene(dark))
@@ -87,6 +90,7 @@ fun FamoApp(ui: Ui) {
                 }
             }
             CompositionLocalProvider(LocalBackdrop provides content) {
+                if (ui.tab == Tab.MAP) StatusShade()
                 if (ui.tab == Tab.MAP) MapChrome(ui, searching) { searching = it }
                 Column(Modifier.align(Alignment.BottomCenter)) {
                     SnackbarHost(ui.snackbar, Modifier.padding(horizontal = 6.dp))
@@ -102,12 +106,20 @@ fun FamoApp(ui: Ui) {
     }
 }
 
+/** Zachte overgang achter de statusbalk, zodat klok en batterij leesbaar blijven boven de kaart. */
+@Composable
+private fun BoxScope.StatusShade() {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val color = MaterialTheme.colorScheme.background
+    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 14.dp).background(Brush.verticalGradient(0f to color.copy(alpha = .82f), .6f to color.copy(alpha = .55f), 1f to color.copy(alpha = 0f))))
+}
+
 @Composable
 private fun Tabs(ui: Ui, backdrop: com.kyant.backdrop.Backdrop) {
     val scheme = MaterialTheme.colorScheme
     val current = rememberUpdatedState(ui.tab)
     val selected = remember { { current.value.ordinal } }
-    LiquidBottomTabs(selected, { ui.tab = Tab.entries[it] }, backdrop, Tab.entries.size, !isDark, if (isDark) Color(0xFF8AEBBB) else scheme.primary,
+    LiquidBottomTabs(selected, { ui.tab = Tab.entries[it] }, backdrop, Tab.entries.size, !isDark, scheme.primary,
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
         Tab.entries.forEach { t ->
             LiquidBottomTab(onClick = { ui.tab = t }) {
@@ -160,7 +172,7 @@ private fun Modifier.glassEdge(radius: androidx.compose.ui.unit.Dp) = border(1.d
 @Composable
 private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) Famo.Leaf.copy(alpha = .28f) else Color.Transparent)
+    Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.Transparent)
         .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.rotate(angle)) { Icon(glyph, tint = if (on) scheme.primary else scheme.onSurface) }
     }
@@ -170,11 +182,17 @@ private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 
 private fun SearchBar(ui: Ui, searching: Boolean, onSearching: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(searching) { if (searching) requester.requestFocus() }
     Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(start = 18.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Glyph.SEARCH, 20.dp)
-        BasicTextField(ui.query, ui::type, Modifier.weight(1f).onFocusChanged { if (it.isFocused) onSearching(true) }.semantics { contentDescription = "Zoek een plaats of adres" },
-            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(Famo.Leaf),
+        // Pas een echt invoerveld na een tik: anders kan het bij het opstarten vanzelf de focus krijgen.
+        if (!searching) Box(Modifier.weight(1f).fillMaxHeight().clickable(null, null, role = Role.Button, onClickLabel = "Zoeken") { onSearching(true) }, contentAlignment = Alignment.CenterStart) {
+            Text("Waar naartoe?", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+        }
+        else BasicTextField(ui.query, ui::type, Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = "Zoek een plaats of adres" },
+            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions { ui.results?.firstOrNull()?.let { ui.open(it); focus.clearFocus(); onSearching(false) } },
             decorationBox = { field ->
@@ -198,7 +216,7 @@ private fun Results(ui: Ui, onDone: () -> Unit) {
     val here = remember(ui.results) { ui.control.position() ?: ui.control.centre() }
     Column(Modifier.fillMaxWidth().imePadding().clip(shape).glass(26.dp, Material.MODAL).glassEdge(26.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
         (saved + found).forEach { p ->
-            TileRow(Famo.Leaf.copy(alpha = .22f), { Icon(if (p.id != 0L) Glyph.STAR else Glyph.PIN) }, { ui.open(p); focus.clearFocus(); onDone() },
+            TileRow(MaterialTheme.colorScheme.primary.copy(alpha = .18f), { Icon(if (p.id != 0L) Glyph.STAR else Glyph.PIN) }, { ui.open(p); focus.clearFocus(); onDone() },
                 trailing = { if (here != null) Detail(distance(Geo.metres(here, p.at))) }) {
                 Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (p.detail.isNotEmpty()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -273,25 +291,25 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
     val scheme = MaterialTheme.colorScheme
     val dark = isDark
     val shape = RoundedCornerShape(20.dp)
-    Column(modifier.clip(shape).background(if (on) Famo.Leaf.copy(alpha = .22f) else Color.White.copy(alpha = if (dark) .06f else .40f))
-        .border(if (on) 2.dp else 1.dp, if (on) Famo.Leaf else scheme.onSurface.copy(alpha = .20f), shape).selectable(on, role = Role.RadioButton, onClick = onClick),
+    Column(modifier.clip(shape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.White.copy(alpha = if (dark) .06f else .40f))
+        .border(if (on) 2.dp else 1.dp, if (on) accent else scheme.onSurface.copy(alpha = .20f), shape).selectable(on, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))) {
             val w = size.width; val h = size.height
             fun curve(vararg p: Float) = Path().apply { moveTo(p[0] * w, p[1] * h); cubicTo(p[2] * w, p[3] * h, p[4] * w, p[5] * h, p[6] * w, p[7] * h) }
             val photo = base == BaseMap.SATELLITE
-            drawRect(if (photo) Color(0xFF3E5B34) else if (dark) Color(0xFF172C22) else Color(0xFFE8EFEB))
-            drawCircle(if (photo) Color(0xFF2B4526) else if (dark) Color(0xFF1B4A34) else Color(0xFFBBDDC6), h * .62f, Offset(w * .12f, h * .1f))
+            drawRect(if (photo) Color(0xFF3E5B34) else if (dark) Color(0xFF263140) else Color(0xFFF3F4F6))
+            drawCircle(if (photo) Color(0xFF2B4526) else if (dark) Color(0xFF17392F) else Color(0xFFC4F0D6), h * .62f, Offset(w * .12f, h * .1f))
             if (photo) {
                 drawRect(Color(0xFF7A7A4A), Offset(w * .58f, h * .05f), androidx.compose.ui.geometry.Size(w * .5f, h * .36f))
                 drawRect(Color(0xFF5D7440), Offset(w * .5f, h * .62f), androidx.compose.ui.geometry.Size(w * .3f, h * .5f))
             }
-            drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF17627A) else Color(0xFFA6D8E7), style = Stroke(h * .16f))
+            drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF12506E) else Color(0xFF90DAEE), style = Stroke(h * .16f))
             if (base == BaseMap.TOPO) {
-                val c = if (dark) Color(0xFF8FC7AC) else Color(0xFF8A7350)
+                val c = if (dark) Color(0xFFB5A583) else Color(0xFF8A7350)
                 for (i in 1..5) drawCircle(c.copy(alpha = .7f), h * (.14f + i * .15f), Offset(w * .66f, h * .34f), style = Stroke(1.dp.toPx()))
             } else {
-                val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFF577F6C) else Color.White
+                val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFF7390AE) else Color(0xFFA3B8CE)
                 drawPath(curve(.2f, -.1f, .35f, .4f, .5f, .5f, 1.1f, .22f), road, style = Stroke(3.dp.toPx()))
                 drawPath(curve(.78f, -.1f, .7f, .4f, .86f, .6f, .72f, 1.1f), road, style = Stroke(2.dp.toPx()))
             }
@@ -337,7 +355,7 @@ private fun Saved(ui: Ui) {
         item {
             if (ui.places.isEmpty()) GlassCard { Text("Nog niets bewaard. Tik op de kaart op een plek, of hou je vinger ergens op, en kies Bewaren.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             else GlassGroup(ui.places.sortedBy { it.name.lowercase() }) { p ->
-                TileRow(Famo.Leaf.copy(alpha = .22f), { Icon(Glyph.STAR) }, { ui.open(p) }, trailing = {
+                TileRow(MaterialTheme.colorScheme.primary.copy(alpha = .18f), { Icon(Glyph.STAR) }, { ui.open(p) }, trailing = {
                     if (here != null) Detail(distance(Geo.metres(here, p.at)))
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.toggleSaved(p) }.semantics { contentDescription = "${p.name} verwijderen" },
                         contentAlignment = Alignment.Center) { Icon(Glyph.TRASH, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -374,7 +392,7 @@ private fun Settings(ui: Ui) {
             } else {
                 val fits = count in 1..MAX_TILES
                 FormButton(if (fits) "Dit gebied downloaden" else "Zoom eerst verder in", Modifier.fillMaxWidth(), primary = true, enabled = fits) { box?.let(ui::startDownload) }
-                if (fits) Detail("$count stukken, ongeveer ${size(count * AVERAGE_BYTES)}. Hou de app open tijdens het downloaden.")
+                if (fits) Detail("$count stukken, ${if (count * AVERAGE_BYTES < 1_000_000) "" else "ongeveer "}${size(count * AVERAGE_BYTES)}. Hou de app open tijdens het downloaden.")
                 if (ui.used.first > 0) FormButton("Gedownloade gebieden wissen", Modifier.fillMaxWidth()) {
                     overlay.show { ConfirmModal("Gebieden wissen?", "Je kan ze later opnieuw downloaden.", "Wissen", overlay::close) { ui.clearOffline() } }
                 }

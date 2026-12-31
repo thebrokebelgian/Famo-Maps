@@ -68,8 +68,8 @@ fun LiquidBottomTabs(
     content: @Composable RowScope.() -> Unit
 ) {
     val containerColor =
-        if (isLightTheme) Color(0xFFF9FEFB).copy(0.56f)
-        else Color(0xFF0E1F18).copy(0.56f)
+        if (isLightTheme) Color(0xFFFFFFFF).copy(0.62f)
+        else Color(0xFF1E2226).copy(0.62f)
 
     val tabsBackdrop = rememberLayerBackdrop()
 

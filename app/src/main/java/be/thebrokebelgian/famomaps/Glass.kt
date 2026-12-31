@@ -60,7 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Vormgeving overgenomen van TCS Shift: zwevende capsules en rustig glas, hier met groen als basis.
+// Vormgeving overgenomen van TCS Shift: zwevende capsules en rustig glas, hier met het groen van Organic Maps.
 
 val LocalBackdrop = staticCompositionLocalOf<Backdrop> { error("Geen backdrop") }
 
@@ -77,8 +77,8 @@ val Drawer = CubicBezierEasing(.32f, .72f, 0f, 1f)
 
 fun Modifier.scene(dark: Boolean): Modifier = drawWithCache {
     val base = Brush.linearGradient(
-        if (dark) listOf(Color(0xFF0F1D17), Color(0xFF15382A), Color(0xFF0C1812)) else listOf(Color(0xFFF2FAF5), Color(0xFFDDF0E5), Color(0xFFF4FBF7)))
-    val glows = if (dark) listOf(Color(0xFF1C7A50), Color(0xFF1D5C44), Color(0xFF14705A)) else listOf(Color(0xFF9FE3BF), Color(0xFFC9E9D5), Color(0xFFA9E0CB))
+        if (dark) listOf(Color(0xFF14181C), Color(0xFF1E2A26), Color(0xFF14181C)) else listOf(Color(0xFFF6F8F7), Color(0xFFE7EFEA), Color(0xFFF6F8F7)))
+    val glows = if (dark) listOf(Color(0xFF006C35), Color(0xFF24443A), Color(0xFF1F5E45)) else listOf(Color(0xFFB4DDC4), Color(0xFFD6E9DE), Color(0xFFC2E2D0))
     val centers = listOf(Offset(size.width * .12f, size.height * .12f), Offset(size.width * .94f, size.height * .48f), Offset(size.width * .15f, size.height * .92f))
     val brushes = glows.mapIndexed { i, c ->
         Brush.radialGradient(listOf(c.copy(alpha = if (dark) .62f else .80f), c.copy(alpha = 0f)), centers[i], size.maxDimension * if (i == 1) .48f else .40f)
@@ -92,8 +92,8 @@ enum class Material { CARD, MODAL }
 fun Modifier.glass(radius: Dp, material: Material = Material.CARD): Modifier {
     val dark = isDark
     val surface = when (material) {
-        Material.MODAL -> if (dark) Color(0xFF11251C).copy(alpha = .82f) else Color(0xFFF6FCF9).copy(alpha = .82f)
-        Material.CARD -> if (dark) Color(0xFF11251C).copy(alpha = .60f) else Color.White.copy(alpha = .58f)
+        Material.MODAL -> if (dark) Color(0xFF1E2226).copy(alpha = .82f) else Color(0xFFFFFFFF).copy(alpha = .82f)
+        Material.CARD -> if (dark) Color(0xFF1E2226).copy(alpha = .60f) else Color.White.copy(alpha = .58f)
     }
     // Voor Android 12 bestaat er geen blur: dan een bijna dekkend vlak, anders loopt de tekst eronder erdoor.
     val tint = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) surface.copy(alpha = .95f) else surface
@@ -200,7 +200,7 @@ fun FormButton(text: String, modifier: Modifier = Modifier, primary: Boolean = f
     val shape = RoundedCornerShape(24.dp)
     val padding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
     if (primary) Button(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
-        colors = ButtonDefaults.buttonColors(Famo.Leaf, Famo.Night, scheme.onSurface.copy(alpha = .12f), scheme.onSurface.copy(alpha = .38f))) {
+        colors = ButtonDefaults.buttonColors(Famo.Green, Color.White, scheme.onSurface.copy(alpha = .12f), scheme.onSurface.copy(alpha = .38f))) {
         Text(text, maxLines = 1)
     } else OutlinedButton(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
         border = BorderStroke(1.dp, scheme.onSurface.copy(alpha = .30f)),
@@ -237,9 +237,9 @@ fun Choice(options: List<String>, selected: String, onSelect: (String) -> Unit) 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             val on = o == selected
-            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Leaf) else Modifier)
+            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Green) else Modifier)
                 .selectable(on, role = Role.Tab) { onSelect(o) }.heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
-                Text(o, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
+                Text(o, style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -281,10 +281,11 @@ fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
 @Composable
 fun ProgressBar(share: Float) {
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = .16f)
+    val fill = accent
     Canvas(Modifier.fillMaxWidth().height(8.dp)) {
         val round = CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = round)
-        if (share > 0f) drawRoundRect(Famo.Leaf, size = Size((size.width * share).coerceAtLeast(size.height), size.height), cornerRadius = round)
+        if (share > 0f) drawRoundRect(fill, size = Size((size.width * share).coerceAtLeast(size.height), size.height), cornerRadius = round)
     }
 }
 

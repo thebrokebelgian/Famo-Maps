@@ -5,14 +5,12 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.graphics.RectF
-import android.view.Gravity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -86,7 +84,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
             return
         }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail))) { s ->
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
             if (base == BaseMap.TOPO) contours(s, dark)
             pin(s)
             if (located) locate(s)
@@ -163,8 +161,8 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     private fun locate(style: Style) {
         val component = map?.locationComponent ?: return
         val options = LocationComponentOptions.builder(context)
-            .foregroundTintColor(0xFF17724C.toInt()).backgroundTintColor(0xFFFFFFFF.toInt()).bearingTintColor(0xFF35C27E.toInt())
-            .accuracyColor(0xFF35C27E.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
+            .foregroundTintColor(0xFF1A73E8.toInt()).backgroundTintColor(0xFFFFFFFF.toInt()).bearingTintColor(0xFF1A73E8.toInt())
+            .accuracyColor(0xFF1A73E8.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
         component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(options).useDefaultLocationEngine(true).build())
         component.isLocationComponentEnabled = true
         component.renderMode = RenderMode.COMPASS
@@ -204,37 +202,34 @@ private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
         return FloatArray(pixels.size) { Contours.terrarium(pixels[it]) }.also { synchronized(cache) { cache[t] = it } }
     }
 
-    override fun getFeaturesForBounds(bounds: LatLngBounds, zoom: Int): FeatureCollection {
+    override fun getFeaturesForBounds(bounds: LatLngBounds, zoomLevel: Int): FeatureCollection {
+        val zoom = zoomLevel
         val middle = bounds.center
         val tile = TileId(zoom, floor(Geo.tileX(middle.longitude, zoom)).toInt(), floor(Geo.tileY(middle.latitude, zoom)).toInt())
         // Boven zoom 12 delen we een hoogtetegel op: fijner dan 30 m wordt de bron toch niet.
         val z = minOf(zoom, 12)
         val step = 1 shl (zoom - z)
         val source = TileId(z, tile.x / step, tile.y / step)
-        val main = heights(source) ?: return FeatureCollection.fromFeatures(emptyList<Feature>())
-        val right = heights(source.copy(x = source.x + 1))
-        val below = heights(source.copy(y = source.y + 1))
-        val corner = heights(source.copy(x = source.x + 1, y = source.y + 1))
-        // Eén extra rij en kolom uit de buurtegels, zodat lijnen over de naad doorlopen.
-        val n = SIZE + 1
-        val grid = FloatArray(n * n) { i ->
-            val x = i % n; val y = i / n
-            when {
-                x < SIZE && y < SIZE -> main[y * SIZE + x]
-                y < SIZE -> right?.get(y * SIZE) ?: main[y * SIZE + SIZE - 1]
-                x < SIZE -> below?.get(x) ?: main[(SIZE - 1) * SIZE + x]
-                else -> corner?.get(0) ?: main[SIZE * SIZE - 1]
-            }
-        }
-        val interval = Contours.interval(zoom)
+        if (heights(source) == null) return FeatureCollection.fromFeatures(emptyList<Feature>())
         val part = SIZE / step
         val x0 = (tile.x % step) * part; val y0 = (tile.y % step) * part
-        val m = part + 1
+        // Twee pixels extra rondom, uit de buurtegels: één voor het vervagen, één om lijnen over de naad te laten doorlopen.
+        val n = part + 4
+        val near = HashMap<Pair<Int, Int>, FloatArray?>()
+        val grid = FloatArray(n * n) { i ->
+            val x = x0 + i % n - 2; val y = y0 + i / n - 2
+            val side = Math.floorDiv(x, SIZE) to Math.floorDiv(y, SIZE)
+            val there = near.getOrPut(side) { heights(source.copy(x = source.x + side.first, y = source.y + side.second)) }
+            if (there != null) there[Math.floorMod(y, SIZE) * SIZE + Math.floorMod(x, SIZE)]
+            else near.getOrPut(0 to 0) { heights(source) }!![y.coerceIn(0, SIZE - 1) * SIZE + x.coerceIn(0, SIZE - 1)]
+        }
+        val interval = Contours.interval(zoom)
         val smooth = Contours.smooth(grid, n)
-        val window = if (step == 1) smooth else FloatArray(m * m) { smooth[(y0 + it / m) * n + x0 + it % m] }
+        val m = n - 2
+        val window = FloatArray(m * m) { smooth[(it / m + 1) * n + it % m + 1] }
         val features = Contours.trace(window, m, interval).map { line ->
             val points = (0 until line.points.size / 2).map { i ->
-                org.maplibre.geojson.Point.fromLngLat(Geo.lon(source.x + (x0 + line.points[2 * i] + .5) / SIZE, z), Geo.lat(source.y + (y0 + line.points[2 * i + 1] + .5) / SIZE, z))
+                org.maplibre.geojson.Point.fromLngLat(Geo.lon(source.x + (x0 + line.points[2 * i] - .5) / SIZE, z), Geo.lat(source.y + (y0 + line.points[2 * i + 1] - .5) / SIZE, z))
             }
             Feature.fromGeometry(LineString.fromLngLats(points)).apply {
                 addNumberProperty("hoogte", line.height)
@@ -248,7 +243,7 @@ private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
 
 /** De kaart zelf. Ze tekent in een TextureView: enkel dan kan het glas erboven haar breken. */
 @Composable
-fun FamoMap(control: MapControl, tiles: Tiles, start: CameraPosition, modifier: Modifier = Modifier) {
+fun FamoMap(control: MapControl, tiles: Tiles, start: CameraPosition, dark: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val view = remember {
         MapLibre.getInstance(context.applicationContext)
@@ -256,7 +251,7 @@ fun FamoMap(control: MapControl, tiles: Tiles, start: CameraPosition, modifier: 
         MapLibre.setConnected(true)
         HttpRequestUtil.setOkHttpClient(tiles.client)
         MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true).attributionEnabled(false).logoEnabled(false).compassEnabled(false)
-            .compassGravity(Gravity.TOP)).apply { onCreate(null) }
+            .foregroundLoadColor(MapStyle.groundColor(dark).toColorInt())).apply { onCreate(null) }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, view) {

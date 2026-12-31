@@ -15,6 +15,15 @@ class FamoTest {
         assertEquals(3.7222, Geo.lon(Geo.tileX(3.7222, 14), 14), 1e-9)
     }
 
+    @Test fun luchtfotoEnkelWaarZeBestaat() {
+        fun at(lat: Double, lon: Double) = Geo.tiles(Box(lat, lon, lat, lon), 15).single()
+        val gent = at(51.054, 3.722); val namen = at(50.467, 4.867); val utrecht = at(52.09, 5.12); val maastricht = at(50.85, 5.69); val lille = at(50.63, 3.06); val terneuzen = at(51.33, 3.83)
+        fun covering(t: TileId) = Layer.entries.filter { it.covers(t) && it.id in listOf("vlaanderen", "wallonie", "nederland", "frankrijk") }.map { it.id }
+        assertEquals(listOf("vlaanderen"), covering(gent)); assertEquals(listOf("wallonie"), covering(namen)); assertEquals(listOf("nederland"), covering(utrecht))
+        assertTrue("nederland" in covering(maastricht)); assertTrue("frankrijk" in covering(lille)); assertTrue("nederland" in covering(terneuzen))
+        assertTrue(Layer.BASE.covers(gent))
+    }
+
     @Test fun mercatorVanDeWereld() = assertEquals("-20037508.3428,-20037508.3428,20037508.3428,20037508.3428", Geo.mercatorBox(TileId(0, 0, 0)))
 
     @Test fun afstanden() {

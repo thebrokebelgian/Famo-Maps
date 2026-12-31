@@ -1,6 +1,6 @@
 # Famo Maps
 
-Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass en groen als basis.
+Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en kaartkleuren naar Google Maps.
 
 ## Wat er nu in zit (0.1)
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëf en hoogtelijnen) en satelliet.
@@ -37,7 +37,7 @@ tools/spoor.sh   # één keer, downloadt ongeveer 11 GB; vraagt osmium-tool en t
 gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
-GitHub Actions doet dit bij elke push: **Actions → Android APK → Artifacts → FamoMaps-debug**. Zonder `spoor.pmtiles` bouwt en werkt de app ook, maar zonder spoorlaag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
+GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder `spoor.pmtiles` bouwt en werkt de app ook, maar zonder spoorlaag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
 
 Alle builds gebruiken dezelfde debug-sleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden.
 

@@ -49,7 +49,7 @@ class Search {
 
     private fun url(text: String, near: Point?) = "https://api.transitous.org/api/v1/geocode".toHttpUrl().newBuilder().addQueryParameter("text", text).addQueryParameter("language", "nl").apply {
         // Afgerond op een honderdste graad: genoeg om dichtbij eerst te tonen, zonder je exacte plek door te geven.
-        if (near != null) { addQueryParameter("place", "%.2f,%.2f".format(Locale.ROOT, near.lat, near.lon)); addQueryParameter("placeBias", "1") }
+        if (near != null) { addQueryParameter("place", "%.2f,%.2f".format(Locale.ROOT, near.lat, near.lon)); addQueryParameter("placeBias", "5") }
     }.build()
     private fun railUrl(text: String) = "https://openrailwaymap.app/api/facility".toHttpUrl().newBuilder().addQueryParameter("q", text).addQueryParameter("limit", "4").addQueryParameter("lang", "nl").build()
 

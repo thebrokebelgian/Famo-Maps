@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val dark = ui.theme == ThemeChoice.DARK || ui.theme == ThemeChoice.SYSTEM && isSystemInDarkTheme()
-            SideEffect { bars(dark || ui.tab == Tab.MAP && ui.base == BaseMap.SATELLITE) }
+            SideEffect { bars(dark) }
             FamoTheme(dark) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { FamoApp(ui) }
             }

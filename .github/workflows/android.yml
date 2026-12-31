@@ -60,3 +60,20 @@ jobs:
         with:
           name: FamoMaps-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+  uitgave:
+    # Testversie als release: de APK is dan rechtstreeks op de telefoon te openen, zonder zip.
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          mv FamoMaps-debug/app-debug.apk FamoMaps.apk
+          gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Testversie" --notes ""
+          gh release upload test FamoMaps.apk spoorkaart/spoor.pmtiles --clobber
+          gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren."

@@ -1,5 +1,5 @@
 <resources>
-    <color name="famo_night">#0E1F18</color>
+    <color name="famo_night">#14181C</color>
     <style name="Famo" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/famo_night</item>
         <item name="android:colorBackground">@color/famo_night</item>

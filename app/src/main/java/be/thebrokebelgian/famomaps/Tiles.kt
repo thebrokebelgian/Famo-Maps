@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,14 +27,19 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 
 /** Alles wat de kaart kan ophalen. De kaart zelf kent enkel [Tiles.HOST]; waar het echt vandaan komt staat hier. */
-enum class Layer(val id: String, val type: String, val days: Int, val maxZoom: Int) {
+enum class Layer(val id: String, val type: String, val days: Int, val maxZoom: Int, private vararg val areas: Box) {
     BASE("basis", "application/x-protobuf", 14, 14),
     HEIGHT("hoogte", "image/png", 3650, 13),
     EARTH("aarde", "image/jpeg", 180, 13),
-    FLANDERS("vlaanderen", "image/png", 90, 19),
-    WALLONIA("wallonie", "image/jpeg", 90, 19),
-    NETHERLANDS("nederland", "image/jpeg", 90, 19),
-    FRANCE("frankrijk", "image/jpeg", 90, 19);
+    FLANDERS("vlaanderen", "image/png", 90, 19, Box(50.68, 2.53, 51.51, 5.93)),
+    WALLONIA("wallonie", "image/jpeg", 90, 19, Box(49.49, 2.84, 50.82, 6.41)),
+    NETHERLANDS("nederland", "image/jpeg", 90, 19, Box(51.40, 3.30, 53.60, 7.25), Box(51.20, 3.35, 51.40, 4.25), Box(51.25, 4.75, 51.40, 6.25), Box(50.74, 5.60, 51.25, 6.25)),
+    FRANCE("frankrijk", "image/jpeg", 90, 19, Box(41.30, -5.20, 49.70, 9.60), Box(49.70, 1.30, 50.15, 5.00), Box(50.15, 1.50, 50.55, 4.25), Box(50.55, 1.50, 51.10, 3.25));
+
+    /** Ruwe grenzen, zodat een luchtfoto enkel gevraagd wordt waar ze bestaat. */
+    fun covers(t: TileId): Boolean = areas.isEmpty() || areas.any {
+        Geo.lon(t.x + 1.0, t.z) > it.west && Geo.lon(t.x.toDouble(), t.z) < it.east && Geo.lat(t.y.toDouble(), t.z) > it.south && Geo.lat(t.y + 1.0, t.z) < it.north
+    }
 
     companion object { fun of(id: String) = entries.firstOrNull { it.id == id } }
 }
@@ -107,7 +113,7 @@ class Tiles(private val store: TileStore) : Interceptor {
     }
 
     /** Leeg betekent: hier bestaat geen tegel. Een [IOException] betekent: nu niet te krijgen. */
-    fun load(layer: Layer, t: TileId, keep: Boolean = false): ByteArray = cached("${layer.id}/${t.z}/${t.x}/${t.y}", layer.days, keep) { url(layer, t) }
+    fun load(layer: Layer, t: TileId, keep: Boolean = false): ByteArray = if (!layer.covers(t)) ByteArray(0) else cached("${layer.id}/${t.z}/${t.x}/${t.y}", layer.days, keep) { url(layer, t) }
 
     /** Fonts voor offline gebruik: Latijn en Latijn uitgebreid volstaan voor onze landen. */
     fun keepFonts() = MapStyle.FONTS.forEach { f -> FONT_RANGES.forEach { r ->
@@ -120,8 +126,13 @@ class Tiles(private val store: TileStore) : Interceptor {
             if (keep) store.keep(key)
             return old.data
         }
-        return try { fetch(url()).also { store.put(key, it, keep) } } catch (e: IOException) { old?.data ?: throw e }
+        return try { fetchTwice(url()).also { store.put(key, it, keep) } }
+            // MapLibre probeert enkel een onderbroken verzoek later opnieuw; elke andere fout zou de tegel voorgoed leeg laten.
+            catch (e: IOException) { old?.data ?: throw InterruptedIOException(e.message).apply { initCause(e) } }
     }
+
+    /** Een hergebruikte verbinding kan intussen verbroken zijn: dan helpt één nieuwe poging. */
+    private fun fetchTwice(url: String): ByteArray = try { fetch(url) } catch (_: IOException) { fetch(url) }
 
     private fun fetch(url: String): ByteArray =
         net.newCall(Request.Builder().url(url).header("User-Agent", AGENT).build()).execute().use { r ->

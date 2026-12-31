@@ -6,16 +6,16 @@ import org.json.JSONObject
 enum class BaseMap(val label: String) { PLAIN("Gewoon"), TOPO("Topografisch"), SATELLITE("Satelliet") }
 enum class RailMode(val label: String) { INFRA("Infrastructuur"), SPEED("Snelheid"), POWER("Elektrificatie"), SIGNALS("Seinen") }
 
-/** Kleuren van de kaart. Bossen en parken horen bij het groene thema, water blijft herkenbaar blauw. */
+/** Kleuren van de kaart, naar het huidige palet van Google Maps: grijsblauwe wegen, turkoois water, muntgroene parken. */
 private class Ink(
-    val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String, val stream: String,
-    val building: String, val wall: String, val casing: String, val minor: String, val mid: String, val big: String, val path: String,
-    val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
+    val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String,
+    val building: String, val wall: String, val casing: String, val minor: String, val mid: String, val big: String, val motorway: String,
+    val path: String, val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
 )
-private val night = Ink("#13241C", "#172C22", "#1B4230", "#18392A", "#1A3526", "#0F4557", "#1C6A80", "#20382D", "#2C493C", "#0C1812",
-    "#2F4D3F", "#3D6150", "#577F6C", "#6A9280", "#46C892", "#7C988B", "#C8D9D0", "#F2FAF6", "#0E1F18", "#86D3E4", "#8FC7AC")
-private val day = Ink("#F1F6F3", "#E8EFEB", "#C9E7D2", "#BBDDC6", "#DBEDDC", "#A6D8E7", "#79C0D4", "#DBE5DF", "#C6D4CC", "#B9CAC1",
-    "#FFFFFF", "#FFFFFF", "#FFEDBE", "#7D9688", "#178A57", "#85948C", "#30463B", "#0E1F18", "#F9FEFB", "#1A6880", "#8A7350")
+private val night = Ink("#212B36", "#263140", "#17392F", "#15352B", "#1E3532", "#0B2E42", "#2B3745", "#354253", "#1A222D",
+    "#3A4858", "#4A5B6E", "#5D7389", "#7390AE", "#7F958B", "#4FB57C", "#8794A2", "#C3CDD7", "#F1F3F4", "#1A222D", "#7CC0DA", "#B5A583")
+private val day = Ink("#F8F7F7", "#F1F2F5", "#D3F8E2", "#C4F0D6", "#E6F8ED", "#90DAEE", "#E8E9ED", "#D7DAE0", "#C2CDD8",
+    "#DDE4EB", "#C6D2DD", "#A9BCCF", "#8AA4BF", "#8FA39A", "#1E8E5A", "#98A3AE", "#4B5763", "#1E2226", "#FFFFFF", "#1C6E86", "#A08A66")
 
 /**
  * De volledige stijl als MapLibre-JSON. Alle bronnen wijzen naar [Tiles.HOST], zodat offline en online dezelfde kaart geven.
@@ -26,10 +26,13 @@ object MapStyle {
     /** Hoogtelijnen komen van de app zelf en gaan vlak onder deze laag. */
     const val ABOVE_CONTOURS = "gebouw"
     const val RAIL_PREFIX = "spoor-"
+    /** Beeld van een stip bij een plek; de app tekent het zelf. */
+    const val DOT = "stip"
     private const val RAIL = "spoor"
     /** Lagen waarop je kan tikken, belangrijkste eerst. */
     val TAPPABLE = listOf("spoor-station", "poi", "plaats-klein", "plaats-groot", "top")
 
+    fun groundColor(dark: Boolean) = (if (dark) night else day).ground
     fun contourColor(dark: Boolean) = (if (dark) night else day).contour
     fun textColor(dark: Boolean) = (if (dark) night else day).text
     fun haloColor(dark: Boolean) = (if (dark) night else day).halo
@@ -59,17 +62,17 @@ object MapStyle {
     private fun sources() = JSONObject().apply {
         fun vector(l: Layer, min: Int) = put(l.id, JSONObject().put("type", "vector").put("tiles", JSONArray().put(url(l.id)))
             .put("minzoom", min).put("maxzoom", l.maxZoom))
-        fun raster(l: Layer, min: Int, vararg bounds: Double) = put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(url(l.id)))
-            .put("tileSize", 256).put("minzoom", min).put("maxzoom", l.maxZoom).apply { if (bounds.isNotEmpty()) put("bounds", JSONArray(bounds.toList())) })
+        fun raster(l: Layer, min: Int) = put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(url(l.id)))
+            .put("tileSize", 256).put("minzoom", min).put("maxzoom", l.maxZoom))
         vector(Layer.BASE, 0)
         put(RAIL, JSONObject().put("type", "vector").put("url", "pmtiles://asset://spoor.pmtiles"))
         put(Layer.HEIGHT.id, JSONObject().put("type", "raster-dem").put("encoding", "terrarium").put("tiles", JSONArray().put(url(Layer.HEIGHT.id)))
             .put("tileSize", 256).put("minzoom", 5).put("maxzoom", 12))
         raster(Layer.EARTH, 0)
-        raster(Layer.FRANCE, 11, -5.2, 41.3, 9.6, 51.1)
-        raster(Layer.NETHERLANDS, 11, 3.2, 50.72, 7.25, 53.6)
-        raster(Layer.WALLONIA, 11, 2.84, 49.49, 6.41, 50.82)
-        raster(Layer.FLANDERS, 11, 2.53, 50.67, 5.93, 51.51)
+        raster(Layer.FRANCE, 11)
+        raster(Layer.NETHERLANDS, 11)
+        raster(Layer.WALLONIA, 11)
+        raster(Layer.FLANDERS, 11)
     }
 
     private fun photo(out: MutableList<JSONObject>) {
@@ -89,13 +92,13 @@ object MapStyle {
         fill("groen", "landuse", ink.park, any("class", "cemetery", "pitch", "playground", "stadium", "zoo"), 11.0)
         fill("bos", "landcover", ink.wood, any("class", "wood"))
         if (topo) out += layer("schaduw", "hillshade", Layer.HEIGHT.id, null) {
-            paint("hillshade-exaggeration" to .42, "hillshade-shadow-color" to if (dark) "#050D09" else "#5C7A68",
-                "hillshade-highlight-color" to if (dark) "#4E7A65" else "#FFFFFF", "hillshade-accent-color" to if (dark) "#0B1711" else "#8FA898")
+            paint("hillshade-exaggeration" to .42, "hillshade-shadow-color" to if (dark) "#0A0F15" else "#6B7C8C",
+                "hillshade-highlight-color" to if (dark) "#5A6E84" else "#FFFFFF", "hillshade-accent-color" to if (dark) "#121A24" else "#A3B1BF")
         }
         fill("water", "water", ink.water, arr("!=", arr("get", "brunnel"), "tunnel"))
         out += layer("beek", "line", Layer.BASE.id, "waterway", arr("!=", arr("get", "brunnel"), "tunnel"), 9.0) {
             layout("line-cap" to "round")
-            paint("line-color" to ink.stream, "line-width" to zoom(1.4, 9 to .5, 13 to 1.2, 16 to 3.0))
+            paint("line-color" to ink.water, "line-width" to zoom(1.4, 9 to .5, 13 to 1.2, 16 to 3.0))
         }
         out += layer("gebouw", "fill", Layer.BASE.id, "building", null, 13.5) { paint("fill-color" to ink.building, "fill-outline-color" to ink.wall) }
     }
@@ -107,14 +110,15 @@ object MapStyle {
             Road("straat", listOf("minor"), ink.minor, 12.0, 12 to .5, 14 to 2.4, 16 to 7.0, 18 to 18.0),
             Road("weg", listOf("tertiary", "secondary"), ink.mid, 9.0, 9 to .6, 12 to 1.8, 14 to 4.0, 16 to 10.0, 18 to 24.0),
             Road("hoofdweg", listOf("primary", "trunk"), ink.big, 7.0, 7 to .7, 11 to 2.0, 14 to 5.0, 16 to 12.0, 18 to 28.0),
-            Road("snelweg", listOf("motorway"), ink.big, 5.0, 5 to .7, 9 to 2.0, 12 to 3.6, 14 to 6.0, 16 to 14.0, 18 to 30.0)
+            Road("snelweg", listOf("motorway"), ink.motorway, 5.0, 5 to .7, 9 to 2.0, 12 to 3.6, 14 to 6.0, 16 to 14.0, 18 to 30.0)
         )
-        val see = if (satellite) .45 else 1.0
-        roads.forEach { r ->
+        val see = if (satellite) .38 else 1.0
+        // Op een luchtfoto volstaat een dunne, lichte lijn: de weg zelf zie je al.
+        if (!satellite) roads.forEach { r ->
             val extra = r.width.map { it.first to it.second + if (it.first < 12) .8 else 1.6 }.toTypedArray()
             out += layer("${r.id}-rand", "line", Layer.BASE.id, "transportation", any("class", r.classes), r.min) {
                 layout("line-cap" to "round", "line-join" to "round")
-                paint("line-color" to ink.casing, "line-width" to zoom(1.4, *extra), "line-opacity" to see)
+                paint("line-color" to ink.casing, "line-width" to zoom(1.4, *extra))
             }
         }
         // Paden: fietspaden vol, voetpaden gestippeld.
@@ -127,15 +131,19 @@ object MapStyle {
         roads.forEach { r ->
             out += layer(r.id, "line", Layer.BASE.id, "transportation", any("class", r.classes), r.min) {
                 layout("line-cap" to "round", "line-join" to "round")
-                paint("line-color" to r.color, "line-width" to zoom(1.4, *r.width), "line-opacity" to see)
+                val width = r.width.map { it.first to if (satellite) it.second * .45 else it.second }.toTypedArray()
+                paint("line-color" to if (satellite) "#FFFFFF" else r.color, "line-width" to zoom(1.4, *width), "line-opacity" to see)
             }
         }
         out += layer("fietspad", "line", Layer.BASE.id, "transportation", cycle, 12.0) {
             layout("line-cap" to "round", "line-join" to "round")
             paint("line-color" to ink.cycle, "line-width" to zoom(1.3, 12 to .7, 14 to 1.4, 18 to 5.0))
         }
-        out += layer("trein", "line", Layer.BASE.id, "transportation", any("class", "rail", "transit"), 8.0) {
+        out += layer("trein", "line", Layer.BASE.id, "transportation", any("class", "rail"), 8.0) {
             paint("line-color" to ink.rail, "line-width" to zoom(1.4, 8 to .6, 14 to 1.6, 18 to 4.0))
+        }
+        out += layer("tram", "line", Layer.BASE.id, "transportation", any("class", "transit"), 13.0) {
+            paint("line-color" to ink.rail, "line-width" to zoom(1.4, 13 to .5, 18 to 2.4), "line-opacity" to .7)
         }
         out += layer("grens", "line", Layer.BASE.id, "boundary", arr("all", arr("<=", arr("get", "admin_level"), 2), arr("!=", arr("get", "maritime"), 1))) {
             paint("line-color" to ink.contour, "line-width" to zoom(1.2, 3 to .6, 10 to 2.0), "line-dasharray" to arr(4, 2))
@@ -143,7 +151,7 @@ object MapStyle {
     }
 
     private fun rail(out: MutableList<JSONObject>, mode: RailMode, dark: Boolean, visible: Boolean) {
-        val halo = if (dark) "#0E1F18" else "#FFFFFF"
+        val halo = if (dark) "#1A222D" else "#FFFFFF"
         val yard = if (dark) "#C9B27A" else "#4A4A4A"
         val kind = arr("get", "soort")
         val old = arr("==", kind, "oud")
@@ -179,7 +187,7 @@ object MapStyle {
         if (mode == RailMode.SPEED) out += layer("$id-tekst", "symbol", RAIL, "spoor", arr("all", main, arr("has", "kmu")), 12.0) {
             layout("symbol-placement" to "line", "text-field" to arr("to-string", arr("get", "kmu")), "text-font" to arr("Noto Sans Bold"), "text-size" to 11,
                 "symbol-spacing" to 220, "visibility" to if (visible) "visible" else "none")
-            paint("text-color" to if (dark) "#F2FAF6" else "#0E1F18", "text-halo-color" to halo, "text-halo-width" to 1.6)
+            paint("text-color" to if (dark) "#F1F3F4" else "#1E2226", "text-halo-color" to halo, "text-halo-width" to 1.6)
         }
         if (mode == RailMode.INFRA) out += layer("$id-nummer", "symbol", RAIL, "spoor", arr("all", main, arr("has", "lijn")), 10.0) {
             layout("symbol-placement" to "line", "text-field" to arr("get", "lijn"), "text-font" to arr("Noto Sans Bold"), "text-size" to 11,
@@ -194,7 +202,7 @@ object MapStyle {
             out += layer("$id-naam", "symbol", RAIL, "sein", null, 15.0) {
                 layout("text-field" to arr("coalesce", arr("get", "naam"), ""), "text-font" to arr("Noto Sans Regular"), "text-size" to 11,
                     "text-anchor" to "left", "text-offset" to arr(.7, 0), "visibility" to if (visible) "visible" else "none")
-                paint("text-color" to if (dark) "#F2FAF6" else "#0E1F18", "text-halo-color" to halo, "text-halo-width" to 1.4)
+                paint("text-color" to if (dark) "#F1F3F4" else "#1E2226", "text-halo-color" to halo, "text-halo-width" to 1.4)
             }
         }
     }
@@ -227,13 +235,14 @@ object MapStyle {
         text("straatnaam", "transportation_name", arr("!", any("class", "rail", "motorway")), 13.0, local, "Noto Sans Regular", zoom(1.2, 13 to 10.5, 18 to 15.0), ink.text) {
             layout("symbol-placement" to "line", "symbol-spacing" to 300)
         }
-        if (topo) text("top", "mountain_peak", null, 10.0, arr("concat", local, "\n", arr("to-string", arr("get", "ele")), " m"), "Noto Sans Bold", 11, ink.strong)
+        if (topo) text("top", "mountain_peak", arr("any", arr("has", "name"), arr("has", "ele")), 10.0,
+            arr("case", arr("!", arr("has", "ele")), local, arr("!", arr("has", "name")), arr("concat", arr("to-string", arr("get", "ele")), " m"),
+                arr("concat", local, "\n", arr("to-string", arr("get", "ele")), " m")), "Noto Sans Bold", 11, ink.strong)
         text("huisnummer", "housenumber", null, 17.0, arr("get", "housenumber"), "Noto Sans Regular", 10.5, ink.text)
-        out += layer("poi-stip", "circle", Layer.BASE.id, "poi", arr("<=", arr("coalesce", arr("get", "rank"), 99), 14), 14.5) {
-            paint("circle-color" to "#35C27E", "circle-radius" to 3.6, "circle-stroke-color" to ink.halo, "circle-stroke-width" to 1.4)
-        }
-        text("poi", "poi", arr("<=", arr("coalesce", arr("get", "rank"), 99), 14), 14.5, local, "Noto Sans Regular", 11.5, ink.strong) {
-            layout("text-anchor" to "top", "text-offset" to arr(0, .6), "text-max-width" to 8, "text-optional" to true)
+        // Eerst de bekendste plekken; pas dichterbij de rest. Stip en naam verdwijnen samen als er geen plaats is.
+        val rank = arr("coalesce", arr("get", "rank"), 99)
+        text("poi", "poi", arr("<=", rank, arr("step", arr("zoom"), 3, 15.5, 8, 16.5, 25, 17.5, 999)), 14.0, local, "Noto Sans Regular", 11.5, ink.strong) {
+            layout("icon-image" to DOT, "text-anchor" to "top", "text-offset" to arr(0, .55), "text-max-width" to 8, "text-padding" to 6, "symbol-sort-key" to rank)
         }
         text("plaats-klein", "place", any("class", "village", "hamlet", "suburb", "quarter", "neighbourhood", "isolated_dwelling"), 10.5, local, "Noto Sans Regular",
             zoom(1.2, 10 to 11.0, 15 to 15.0), ink.text, 16.5) { layout("text-max-width" to 8) }
