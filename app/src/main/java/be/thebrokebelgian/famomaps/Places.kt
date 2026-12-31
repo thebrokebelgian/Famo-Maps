@@ -32,9 +32,9 @@ object Kinds {
 }
 
 fun distance(metres: Double): String = when {
-    metres < 1000 -> "${(metres / 10).toInt() * 10} m"
-    metres < 10_000 -> "%.1f km".format(Locale.forLanguageTag("nl-BE"), metres / 1000)
-    else -> "${Math.round(metres / 1000)} km"
+    metres < 1000 -> "${(metres / 10).toInt() * 10}\u00A0m"
+    metres < 10_000 -> "%.1f\u00A0km".format(Locale.forLanguageTag("nl-BE"), metres / 1000)
+    else -> "${Math.round(metres / 1000)}\u00A0km"
 }
 
 /** Plaatsen, adressen en haltes zoeken via Transitous; met de spoorlaag aan ook spoorpunten op naam of afkorting via OpenRailwayMap. */
@@ -120,6 +120,10 @@ class Store(context: Context) {
     var travel: Travel
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()
+
+    var transit: TransitChoice
+        get() = TransitChoice(prefs.getBoolean("ov-fiets", false), prefs.getBoolean("ov-autocar", true), prefs.getInt("ov-speling", 0))
+        set(v) = prefs.edit().putBoolean("ov-fiets", v.bike).putBoolean("ov-autocar", v.coaches).putInt("ov-speling", v.slack).apply()
 
     /** Laatste beeld van de kaart: breedte, lengte en zoom. Eerste keer: heel België. */
     var view: Triple<Double, Double, Double>

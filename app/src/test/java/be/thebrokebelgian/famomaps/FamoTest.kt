@@ -28,7 +28,7 @@ class FamoTest {
 
     @Test fun afstanden() {
         assertEquals(51_000.0, Geo.metres(Point(51.0357, 3.7105), Point(51.2172, 4.4211)), 3_000.0)
-        assertEquals("340 m", distance(347.0)); assertEquals("4,3 km", distance(4312.0)); assertEquals("51 km", distance(51_000.0))
+        assertEquals("340\u00A0m", distance(347.0)); assertEquals("4,3\u00A0km", distance(4312.0)); assertEquals("51\u00A0km", distance(51_000.0))
     }
 
     @Test fun terrarium() {

@@ -1,0 +1,165 @@
+package be.thebrokebelgian.famomaps
+
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Ride(val label: String, val glyph: Glyph, /** Kleur als de vervoerder er geen geeft. */ val color: Int, val stand: String) {
+    WALK("Te voet", Glyph.WALK, 0x7C858C, ""), BIKE("Fiets", Glyph.BIKE, 0x8A63B8, ""),
+    TRAIN("Trein", Glyph.TRAIN, 0x006C35, "spoor"), TRAM("Tram", Glyph.TRAM, 0xB4487E, "perron"), METRO("Metro", Glyph.TRAM, 0x1E6FB8, "perron"),
+    BUS("Bus", Glyph.BUS, 0xB56A00, "perron"), COACH("Autocar", Glyph.BUS, 0x6F6250, "perron"), FERRY("Veer", Glyph.FERRY, 0x3B78B5, "kade"), OTHER("Rit", Glyph.BUS, 0x55606A, "perron");
+
+    val onFoot: Boolean get() = this == WALK || this == BIKE
+
+    companion object {
+        fun of(mode: String) = when (mode) {
+            "WALK" -> WALK; "BIKE", "RENTAL" -> BIKE; "TRAM", "CABLE_CAR" -> TRAM; "SUBWAY", "METRO" -> METRO; "BUS" -> BUS; "COACH" -> COACH; "FERRY" -> FERRY
+            "RAIL", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN" -> TRAIN
+            else -> OTHER
+        }
+    }
+}
+
+data class Halt(val name: String, val at: Point, val track: String?, val time: Instant?, val planned: Instant?, val trackChanged: Boolean = false, val skipped: Boolean = false) {
+    val delay: Int get() = if (time != null && planned != null) Duration.between(planned, time).toMinutes().toInt() else 0
+}
+
+class Leg(val ride: Ride, val line: String, val towards: String?, val company: String?, val color: Int, val from: Halt, val to: Halt, val stops: List<Halt>,
+          val path: List<Point>, val live: Boolean, val cancelled: Boolean, val metres: Double, val alerts: List<String>, val trip: String?) {
+    val minutes: Int get() = if (from.time != null && to.time != null) Duration.between(from.time, to.time).toMinutes().toInt() else 0
+}
+
+class Journey(val id: String, val start: Instant, val end: Instant, val transfers: Int, val legs: List<Leg>) {
+    val minutes: Int get() = Duration.between(start, end).toMinutes().toInt()
+    val rides: List<Leg> get() = legs.filter { !it.ride.onFoot }
+    val live: Boolean get() = rides.any { it.live }
+    val cancelled: Boolean get() = rides.any { it.cancelled }
+    /** Een overstap die door vertraging niet meer lukt: je komt aan nadat de volgende al weg is. */
+    val missed: Leg? get() = legs.zipWithNext().firstOrNull { (a, b) -> !b.ride.onFoot && a.to.time != null && b.from.time != null && a.to.time > b.from.time }?.second
+    val points: List<Point> get() = legs.flatMap { it.path }
+}
+
+/** Eén bladzijde met reizen; met de cursors vraag je vroegere of latere. */
+class Journeys(val list: List<Journey>, val earlier: String?, val later: String?)
+
+class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean)
+
+/** Voorkeuren voor het openbaar vervoer. [slack] is extra overstaptijd in minuten. */
+data class TransitChoice(val bike: Boolean = false, val coaches: Boolean = true, val slack: Int = 0)
+
+/** Reisplanner van Transitous: dienstregelingen en vertragingen van heel Europa, gratis en zonder winstoogmerk. */
+class Transit {
+    private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
+
+    suspend fun plan(from: Point, to: Point, time: Instant?, arrive: Boolean, choice: TransitChoice, cursor: String? = null): Journeys =
+        page(get(planUrl(from, to, time, arrive, choice, cursor)))
+
+    /** Dezelfde reis met de laatste vertragingen. */
+    suspend fun refresh(j: Journey): Journey = journey(JSONObject(get("$ROOT/refresh-itinerary".toHttpUrl().newBuilder().addQueryParameter("itineraryId", j.id).addQueryParameter("language", "nl").build())))
+
+    suspend fun departures(at: Point, time: Instant? = null): List<Departure> = departures(get("$ROOT/stoptimes".toHttpUrl().newBuilder()
+        .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", "30").addQueryParameter("language", "nl")
+        .apply { if (time != null) addQueryParameter("time", time.toString()) }.build()))
+
+    private suspend fun get(url: HttpUrl): String = runInterruptible(Dispatchers.IO) {
+        try {
+            net.newCall(Request.Builder().url(url).header("User-Agent", Search.TRANSITOUS_AGENT).build()).execute().use { r ->
+                val text = r.body!!.string()
+                if (r.code == 404 || r.code == 400) throw RouteError("Voor deze plek vind ik geen openbaar vervoer.")
+                if (!r.isSuccessful) throw RouteError("De reisplanner antwoordt niet. Probeer het straks opnieuw.")
+                text
+            }
+        } catch (e: RouteError) { throw e } catch (_: IOException) { throw RouteError("Voor openbaar vervoer heb je internet nodig.") }
+    }
+
+    companion object {
+        private const val ROOT = "https://api.transitous.org/api/v6"
+        private fun Point.text() = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
+        /** Alles behalve autocars zoals Flixbus, voor wie die liever niet ziet. */
+        private const val WITHOUT_COACHES = "RAIL,TRAM,SUBWAY,BUS,FERRY,FUNICULAR,AERIAL_LIFT,OTHER"
+
+        fun planUrl(from: Point, to: Point, time: Instant?, arrive: Boolean, choice: TransitChoice, cursor: String?): HttpUrl = "$ROOT/plan".toHttpUrl().newBuilder().apply {
+            addQueryParameter("fromPlace", from.text()); addQueryParameter("toPlace", to.text())
+            addQueryParameter("language", "nl")
+            addQueryParameter("maxPreTransitTime", "1500"); addQueryParameter("maxPostTransitTime", "1500")
+            if (choice.bike) addQueryParameter("preTransitModes", "BIKE")
+            if (!choice.coaches) addQueryParameter("transitModes", WITHOUT_COACHES)
+            if (choice.slack > 0) addQueryParameter("additionalTransferTime", "${choice.slack}")
+            if (time != null) addQueryParameter("time", time.toString())
+            if (arrive) addQueryParameter("arriveBy", "true")
+            if (cursor != null) addQueryParameter("pageCursor", cursor)
+        }.build()
+
+        fun page(json: String): Journeys = JSONObject(json).let { o ->
+            Journeys(o.optJSONArray("itineraries").objects().map(::journey), o.text("previousPageCursor"), o.text("nextPageCursor"))
+        }
+
+        fun journey(o: JSONObject) = Journey(o.optString("id"), Instant.parse(o.getString("startTime")), Instant.parse(o.getString("endTime")), o.optInt("transfers"),
+            o.getJSONArray("legs").objects().map(::leg).filter { !(it.ride == Ride.WALK && it.minutes < 1 && it.metres < 60) })
+
+        private fun leg(o: JSONObject): Leg {
+            val ride = Ride.of(o.getString("mode"))
+            val shape = o.optJSONObject("legGeometry")
+            val path = shape?.let { decode(it.getString("points"), it.optInt("precision", 6)) }.orEmpty()
+            val from = halt(o.getJSONObject("from"), true); val to = halt(o.getJSONObject("to"), false)
+            return Leg(ride, line(o, ride), o.text("headsign"), o.text("agencyName"), color(o, ride),
+                from.copy(time = from.time ?: Instant.parse(o.getString("startTime"))), to.copy(time = to.time ?: Instant.parse(o.getString("endTime"))),
+                o.optJSONArray("intermediateStops").objects().map { halt(it, true) }, path.ifEmpty { listOf(from.at, to.at) }, o.optBoolean("realTime"), o.optBoolean("cancelled"), o.optDouble("distance", 0.0),
+                o.optJSONArray("alerts").objects().mapNotNull { it.text("headerText") }.distinct(), o.text("tripId"))
+        }
+
+        private fun halt(o: JSONObject, leaving: Boolean): Halt {
+            val a = if (leaving) "departure" else "arrival"; val b = if (leaving) "arrival" else "departure"
+            fun at(key: String) = o.text(key)?.let(Instant::parse)
+            fun planned(key: String) = at("scheduled" + key.replaceFirstChar { it.uppercase() })
+            val track = o.text("track"); val before = o.text("scheduledTrack")
+            // Het perron staat bij De Lijn ook al in de naam; één keer volstaat.
+            val name = o.optString("name").let { n -> if (track != null) n.removeSuffix(" perron $track") else n }
+            return Halt(name, Point(o.getDouble("lat"), o.getDouble("lon")), track, at(a) ?: at(b), planned(a) ?: planned(b), track != null && before != null && track != before, o.optBoolean("cancelled"))
+        }
+
+        private fun line(o: JSONObject, ride: Ride) = if (ride.onFoot) "" else (o.text("displayName") ?: o.text("routeShortName") ?: o.text("tripShortName") ?: ride.label)
+        private fun color(o: JSONObject, ride: Ride): Int = o.text("routeColor")?.removePrefix("#")?.toIntOrNull(16)
+            // Wit en bijna wit zijn als lijn op de kaart onzichtbaar.
+            ?.takeIf { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) in 40..690 } ?: ride.color
+
+        fun departures(json: String): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
+            val ride = Ride.of(o.getString("mode"))
+            Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"))
+        }.filter { it.halt.time != null }.sortedBy { it.halt.time }
+
+        /** Gecodeerde lijn, zoals Google ze bedacht: telkens het verschil met het vorige punt. */
+        fun decode(s: String, precision: Int): List<Point> {
+            val out = ArrayList<Point>()
+            val scale = Math.pow(10.0, precision.toDouble())
+            var i = 0; var lat = 0L; var lon = 0L
+            fun next(): Long { var r = 0L; var shift = 0; while (true) { val b = s[i++].code - 63; r = r or ((b and 31).toLong() shl shift); shift += 5; if (b < 32) break }; return if (r and 1L != 0L) (r shr 1).inv() else r shr 1 }
+            while (i < s.length) { lat += next(); lon += next(); out += Point(lat / scale, lon / scale) }
+            return out
+        }
+
+        private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+        private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map(::getJSONObject)
+    }
+}
+
+private val hourMinute = DateTimeFormatter.ofPattern("HH:mm")
+fun Instant.clock(): String = atZone(ZoneId.systemDefault()).format(hourMinute)
+fun Instant.local(): LocalDateTime = atZone(ZoneId.systemDefault()).toLocalDateTime()
+/** "1 u 04" of "56 min". */
+fun span(minutes: Int): String = if (minutes < 60) "$minutes min" else "${minutes / 60} u ${"%02d".format(minutes % 60)}"
+/** Leesbare tekstkleur op een lijnkleur. */
+fun darkInk(color: Int): Boolean = ((color shr 16 and 255) * .299 + (color shr 8 and 255) * .587 + (color and 255) * .114) > 150

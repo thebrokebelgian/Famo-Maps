@@ -3,7 +3,7 @@ package be.thebrokebelgian.famomaps
 import kotlin.math.abs
 import org.json.JSONObject
 
-enum class Travel(val label: String, val glyph: Glyph) { BIKE("Fiets", Glyph.BIKE), FOOT("Te voet", Glyph.WALK) }
+enum class Travel(val label: String, val glyph: Glyph) { BIKE("Fiets", Glyph.BIKE), FOOT("Te voet", Glyph.WALK), TRANSIT("OV", Glyph.TRAIN) }
 
 /** Hoe een route gekozen wordt. [profile] is de naam van het BRouter-profiel. */
 enum class Flavour(val travel: Travel, val label: String, val profile: String) {

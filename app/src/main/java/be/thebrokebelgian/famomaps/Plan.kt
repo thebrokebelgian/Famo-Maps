@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
@@ -50,7 +51,9 @@ const val HERE = "Mijn locatie"
 enum class PlanField { FROM, TO }
 
 /** Een reis die je aan het plannen bent. [from] null betekent: vanaf je huidige positie. */
-data class Plan(val from: Place?, val to: Place?, val travel: Travel, val routes: Map<Flavour, Route> = emptyMap(), val chosen: Flavour = Flavour.of(travel).first(),
+data class Plan(val from: Place?, val to: Place?, val travel: Travel, val routes: Map<Flavour, Route> = emptyMap(), val chosen: Flavour = Flavour.of(travel).firstOrNull() ?: Flavour.BIKE_BALANCED,
+                val journeys: List<Journey> = emptyList(), val journey: Int = 0, val earlier: String? = null, val later: String? = null,
+                /** Gekozen vertrek- of aankomsttijd; null is nu. */ val time: Instant? = null, val arrive: Boolean = false,
                 val busy: Boolean = false, val error: String? = null, val start: Point? = null, val offline: Boolean = true)
 
 object Locator {
@@ -102,6 +105,12 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
     }
     val go = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Locator.allowed(context)) ui.startNavigation() else ui.say("Navigeren kan enkel met je exacte locatie.") }
     val side = with(density) { 44.dp.roundToPx() }
+    val trip = plan.journeys.getOrNull(plan.journey)
+    LaunchedEffect(trip, top, bottom) {
+        if (trip != null && top > 0 && bottom > 0) trip.points.takeIf { it.isNotEmpty() }?.let { p ->
+            ui.control.fit(Box(p.minOf { it.lat }, p.minOf { it.lon }, p.maxOf { it.lat }, p.maxOf { it.lon }), side, top + side, side, bottom + side)
+        }
+    }
     LaunchedEffect(plan.routes.size, plan.chosen, top, bottom) {
         if (plan.routes.isNotEmpty() && top > 0 && bottom > 0) {
             val boxes = plan.routes.values.map { it.box }
@@ -131,11 +140,13 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
                 }
             }
         }
+        if (plan.travel == Travel.TRANSIT) TransitBar(ui, plan)
         when {
             plan.to == null -> Text("Kies waar je naartoe wil, of hou je vinger op de kaart.", Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             plan.error != null -> Text(plan.error, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+            plan.travel == Travel.TRANSIT && plan.journeys.isNotEmpty() -> JourneyList(ui, plan)
             plan.routes.isEmpty() -> Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("Route berekenen")
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text(if (plan.travel == Travel.TRANSIT) "Reis zoeken" else "Route berekenen")
             }
             else -> plan.routes.forEach { (f, r) -> RouteRow(f, r, plan.chosen == f) { ui.flavour(f) } }
         }
@@ -153,7 +164,10 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton("Sluiten", Modifier.weight(1f)) { ui.closePlan() }
-            FormButton("Start", Modifier.weight(1f), primary = true, enabled = route != null) {
+            if (plan.travel == Travel.TRANSIT) {
+                val overlay = LocalOverlay.current
+                FormButton("Bekijk reis", Modifier.weight(1f), primary = true, enabled = trip != null) { trip?.let { ui.openJourney(it); overlay.show { JourneyModal(ui, overlay::close) } } }
+            } else FormButton("Start", Modifier.weight(1f), primary = true, enabled = route != null) {
                 val needed = listOfNotNull(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
                     .filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (needed.isEmpty()) ui.startNavigation() else go.launch((needed + Manifest.permission.ACCESS_COARSE_LOCATION).toTypedArray())
@@ -175,7 +189,7 @@ private fun EndField(glyph: Glyph, label: String, value: String?, onClick: () ->
 }
 
 @Composable
-private fun Tap(glyph: Glyph, label: String, onClick: () -> Unit) {
+fun Tap(glyph: Glyph, label: String, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Icon(glyph) }
 }
 

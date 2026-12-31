@@ -105,7 +105,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private fun change(next: Plan) {
         planning?.cancel()
         control.onHold = { p -> plan?.let { change(it.copy(to = p)) } }
-        val fresh = next.copy(routes = emptyMap(), error = null, busy = next.to != null, chosen = Flavour.of(next.travel).first())
+        val fresh = next.copy(routes = emptyMap(), error = null, busy = next.to != null, chosen = Flavour.of(next.travel).firstOrNull() ?: Flavour.BIKE_BALANCED, journeys = emptyList(), journey = 0, earlier = null, later = null)
         plan = fresh
         control.showRoutes(null)
         control.mark(fresh.to?.at)
@@ -114,6 +114,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             val from = fresh.from?.at ?: Locator.now(getApplication(), control.position())
             if (from == null) { plan = plan?.copy(busy = false, error = "Ik ken je positie niet. Zet je locatie aan of kies een vertrekpunt."); return@launch }
             plan = plan?.copy(start = from, offline = router.offline(from, to.at))
+            if (fresh.travel == Travel.TRANSIT) { journeys(from, to.at, null); return@launch }
             var problem: String? = null
             for (f in Flavour.of(fresh.travel)) {
                 try {
@@ -128,7 +129,66 @@ class Ui(app: Application) : AndroidViewModel(app) {
             plan = plan?.copy(busy = false, error = problem.takeIf { plan?.routes?.isEmpty() == true })
         }
     }
-    private fun drawPlan() { plan?.let { p -> control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
+    // Openbaar vervoer
+    val transit = Transit()
+    var choice by mutableStateOf(store.transit); private set
+    /** De reis waarvan de details openstaan. */
+    var journey by mutableStateOf<Journey?>(null); private set
+
+    private suspend fun journeys(from: Point, to: Point, cursor: String?) {
+        val asked = plan ?: return
+        try {
+            val page = transit.plan(from, to, asked.time, asked.arrive, choice, cursor)
+            val before = cursor != null && cursor == asked.earlier
+            plan = plan?.let { p ->
+                val all = (if (before) page.list + p.journeys else p.journeys + page.list).distinctBy { j -> j.start to j.rides.map { it.trip } }.sortedBy { if (p.arrive) it.end else it.start }
+                p.copy(busy = false, journeys = all, journey = if (cursor == null) 0 else all.indexOfFirst { j -> page.list.any { it === j } }.coerceAtLeast(0),
+                    earlier = if (cursor == null || before) page.earlier else p.earlier, later = if (cursor == null || !before) page.later else p.later,
+                    error = if (all.isEmpty()) "Geen reis gevonden rond dit uur. Probeer een ander moment." else null)
+            }
+            drawPlan()
+        } catch (e: IOException) { plan = plan?.copy(busy = false, error = if (plan?.journeys?.isEmpty() == true) e.message else null); if (cursor != null) say(e.message ?: "Dat lukt nu niet.") }
+    }
+    fun moreJourneys(later: Boolean) {
+        val p = plan ?: return
+        val from = p.start ?: return
+        val to = p.to ?: return
+        val cursor = (if (later) p.later else p.earlier) ?: return
+        if (p.busy) return
+        plan = p.copy(busy = true)
+        planning = viewModelScope.launch { journeys(from, to.at, cursor) }
+    }
+    fun pick(i: Int) { plan = plan?.copy(journey = i); drawPlan() }
+    fun at(time: java.time.Instant?, arrive: Boolean) { plan?.let { change(it.copy(time = time, arrive = arrive && time != null)) } }
+    fun prefer(c: TransitChoice) { if (c == choice) return; choice = c; store.transit = c; plan?.takeIf { it.travel == Travel.TRANSIT }?.let(::change) }
+    fun openJourney(j: Journey) { journey = j }
+    fun closeJourney() { journey = null }
+    /** Laatste vertragingen ophalen; lukt het niet, dan blijft staan wat we hadden. */
+    suspend fun refreshJourney(): Boolean {
+        val old = journey ?: return false
+        return try {
+            val new = transit.refresh(old)
+            if (journey === old) { journey = new; plan = plan?.let { p -> p.copy(journeys = p.journeys.map { if (it === old) new else it }) } }
+            true
+        } catch (_: IOException) { false } catch (_: org.json.JSONException) { false }
+    }
+    /** Met de fiets of te voet naar een halte uit je reis, met gesproken aanwijzingen. */
+    fun guideTo(leg: Leg) {
+        val target = Place(leg.to.name.let { if (it == "END") plan?.to?.name ?: "je bestemming" else it }, "", leg.to.at)
+        viewModelScope.launch {
+            val from = Locator.now(getApplication(), control.position()) ?: return@launch say("Ik ken je positie niet. Staat je locatie aan?")
+            try {
+                val route = router.route(from, target.at, if (leg.ride == Ride.BIKE) Flavour.BIKE_BALANCED else Flavour.FOOT_SHORT)
+                val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
+                Nav.voice = store.speak
+                closeJourney(); closePlan(); control.mark(target.at); tab = Tab.MAP
+                Nav.start(getApplication(), named, target, router)
+            } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
+        }
+    }
+    suspend fun departures(p: Place): List<Departure> = transit.departures(p.at)
+
+    private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
 
     fun startNavigation() {
         val p = plan ?: return

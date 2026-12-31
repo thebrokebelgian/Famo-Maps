@@ -31,6 +31,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.module.http.HttpRequestUtil
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -198,7 +199,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     private var guiding = false
     var centred by mutableStateOf(true); private set
 
+    private var trip: Journey? = null
+    fun showJourney(j: Journey?) { trip = j; routes = null; map?.style?.takeIf { it.isFullyLoaded }?.let(::routes) }
+
     fun showRoutes(chosen: Route?, others: List<Route> = emptyList(), done: Double = 0.0) {
+        trip = null
         routes = chosen?.let { Shown(it, others, done) }
         map?.style?.takeIf { it.isFullyLoaded }?.let(::routes)
     }
@@ -218,6 +223,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
                 line(listOf(here) + r.points.subList(i, r.points.size), "route")
             } else line(r.points, "route")
         }
+        trip?.let { j ->
+            j.legs.forEach { l ->
+                line(l.path, if (l.ride.onFoot) "stap" else "rit")
+                if (l.path.size >= 2) features.last().addStringProperty("kleur", "#%06X".format(l.color))
+            }
+            val ends = j.rides.flatMap { listOf(it.from.at, it.to.at) }
+            ends.forEach { features += Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat)).apply { addStringProperty("soort", "halte") } }
+        }
         val all = FeatureCollection.fromFeatures(features)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE)
         if (source != null) { source.setGeoJson(all); return }
@@ -231,6 +244,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             style.addLayerBelow(make("$ROUTE-$kind", color, 0f), MapStyle.FIRST_LABEL)
         }
         layer("ander", MapStyle.otherRoute(night)); layer("gedaan", MapStyle.doneRoute(night)); layer("route", MapStyle.routeColor(night))
+        fun kind(k: String) = Expression.eq(Expression.get("soort"), Expression.literal(k))
+        val edge = if (night) "#F1F3F4" else "#FFFFFF"
+        // Lijnen in de kleur van de vervoerder, met een lichte rand: ook donkere kleuren blijven zo leesbaar in het donker.
+        style.addLayerBelow(LineLayer("ov-stap", ROUTE).withFilter(kind("stap")).withProperties(PropertyFactory.lineColor(if (night) "#C3C9CF" else "#5B646C"), PropertyFactory.lineWidth(4f),
+            PropertyFactory.lineDasharray(arrayOf(.1f, 1.8f)), PropertyFactory.lineCap(Property.LINE_CAP_ROUND)), MapStyle.FIRST_LABEL)
+        style.addLayerBelow(LineLayer("ov-rit-rand", ROUTE).withFilter(kind("rit")).withProperties(PropertyFactory.lineColor(edge), PropertyFactory.lineWidth(8f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
+        style.addLayerBelow(LineLayer("ov-rit", ROUTE).withFilter(kind("rit")).withProperties(PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), PropertyFactory.lineWidth(5f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
+        style.addLayerBelow(CircleLayer("ov-halte", ROUTE).withFilter(kind("halte")).withProperties(PropertyFactory.circleColor("#FFFFFF"), PropertyFactory.circleRadius(4.5f), PropertyFactory.circleStrokeColor("#1E2226"), PropertyFactory.circleStrokeWidth(2f)), MapStyle.FIRST_LABEL)
     }
     private val night: Boolean get() = shown?.let { it.first || it.second == BaseMap.SATELLITE } ?: false
 
