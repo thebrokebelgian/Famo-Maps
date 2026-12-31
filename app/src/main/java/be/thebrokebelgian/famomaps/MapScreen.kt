@@ -1,0 +1,283 @@
+package be.thebrokebelgian.famomaps
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.PointF
+import android.graphics.RectF
+import android.view.Gravity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.floor
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentOptions
+import org.maplibre.android.location.OnCameraTrackingChangedListener
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.CustomGeometrySource
+import org.maplibre.android.style.sources.CustomGeometrySourceOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.GeometryTileProvider
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+
+/** Een plek op de kaart. [id] is enkel gevuld voor bewaarde plekken. */
+data class Place(val name: String, val detail: String, val at: Point, val id: Long = 0)
+
+enum class Follow { OFF, NORTH, HEADING }
+
+/** Brug tussen Compose en MapLibre: houdt bij wat de kaart toont en voert opdrachten uit. */
+class MapControl(private val context: Context, private val tiles: Tiles) {
+    var bearing by mutableDoubleStateOf(0.0); private set
+    var zoom by mutableDoubleStateOf(0.0); private set
+    var follow by mutableStateOf(Follow.OFF); private set
+    var onTap: (Place?) -> Unit = {}
+    private var map: MapLibreMap? = null
+    private var shown: Triple<Boolean, BaseMap, RailMode?>? = null
+    private var marked: Point? = null
+    private var located = false
+
+    fun attach(m: MapLibreMap, start: CameraPosition) {
+        map = m
+        m.cameraPosition = start
+        m.uiSettings.apply { isCompassEnabled = false; isLogoEnabled = false; isAttributionEnabled = false }
+        m.setMaxZoomPreference(19.0)
+        m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing; zoom = m.cameraPosition.zoom }
+        m.addOnMapClickListener { tap(it); true }
+        m.addOnMapLongClickListener { onTap(Place("Gekozen plek", coordinates(it), it.point())); true }
+        zoom = start.zoom
+        shown?.let { val s = it; shown = null; show(s.first, s.second, s.third) }
+    }
+    fun detach() { map = null; located = false }
+
+    /** Past de kaart aan. Enkel de spoorlaag wisselen hoeft de stijl niet te herladen. */
+    fun show(dark: Boolean, base: BaseMap, rail: RailMode?) {
+        val before = shown
+        shown = Triple(dark, base, rail)
+        val m = map ?: return
+        val style = m.style
+        if (before != null && before.first == dark && before.second == base && style != null && style.isFullyLoaded) {
+            style.layers.filter { it.id.startsWith(MapStyle.RAIL_PREFIX) }.forEach {
+                it.setProperties(PropertyFactory.visibility(if (MapStyle.railVisible(it.id, rail)) Property.VISIBLE else Property.NONE))
+            }
+            return
+        }
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail))) { s ->
+            if (base == BaseMap.TOPO) contours(s, dark)
+            pin(s)
+            if (located) locate(s)
+        }
+    }
+
+    private fun contours(style: Style, dark: Boolean) {
+        style.addSource(CustomGeometrySource(CONTOURS, CustomGeometrySourceOptions().withMinZoom(10).withMaxZoom(14).withBuffer(16).withTolerance(.4f), ContourTiles(tiles)))
+        fun line(id: String, big: Boolean) = LineLayer(id, CONTOURS).withFilter(Expression.eq(Expression.get("groot"), Expression.literal(big))).withProperties(
+            PropertyFactory.lineColor(MapStyle.contourColor(dark)), PropertyFactory.lineOpacity(if (big) .62f else .32f), PropertyFactory.lineWidth(if (big) 1.2f else .8f))
+        style.addLayerBelow(line("hoogtelijn", false), MapStyle.ABOVE_CONTOURS)
+        style.addLayerBelow(line("hoogtelijn-groot", true), MapStyle.ABOVE_CONTOURS)
+        style.addLayerBelow(SymbolLayer("hoogtelijn-tekst", CONTOURS).withFilter(Expression.eq(Expression.get("groot"), Expression.literal(true))).withProperties(
+            PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), PropertyFactory.symbolSpacing(420f),
+            PropertyFactory.textField(Expression.toString(Expression.get("hoogte"))), PropertyFactory.textFont(arrayOf("Noto Sans Regular")), PropertyFactory.textSize(10.5f),
+            PropertyFactory.textColor(MapStyle.textColor(dark)), PropertyFactory.textHaloColor(MapStyle.haloColor(dark)), PropertyFactory.textHaloWidth(1.4f)
+        ).apply { minZoom = 12.5f }, "beeknaam")
+    }
+
+    /** Markering op de gekozen plek. */
+    fun mark(p: Point?) { marked = p; map?.style?.takeIf { it.isFullyLoaded }?.let(::pin) }
+    private fun pin(style: Style) {
+        val data = marked?.let { Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat)) }
+        val source = style.getSourceAs<GeoJsonSource>(PIN)
+        val all = FeatureCollection.fromFeatures(listOfNotNull(data))
+        if (source != null) { source.setGeoJson(all); return }
+        style.addSource(GeoJsonSource(PIN, all))
+        context.getDrawable(R.drawable.marker)?.let { style.addImage(PIN, it) }
+        style.addLayer(SymbolLayer(PIN, PIN).withProperties(PropertyFactory.iconImage(PIN), PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
+    }
+
+    private fun tap(at: LatLng) {
+        val m = map ?: return
+        val c = m.projection.toScreenLocation(at)
+        val r = 18 * context.resources.displayMetrics.density
+        val layers = MapStyle.TAPPABLE.filter { m.style?.getLayer(it) != null }.toTypedArray()
+        val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
+        val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
+            val p = it.geometry() as org.maplibre.geojson.Point
+            val s = m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
+            PointF(s.x - c.x, s.y - c.y).length()
+        }
+        onTap(hit?.let {
+            val p = it.geometry() as org.maplibre.geojson.Point
+            Place(it.title()!!, listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code")).joinToString(", "), Point(p.latitude(), p.longitude()))
+        })
+    }
+    private fun Feature.text(key: String): String? = if (hasNonNullValueForProperty(key)) getStringProperty(key) else null
+    private fun Feature.title(): String? = text("nl") ?: text("naam") ?: text("name") ?: text("name:latin")
+
+    fun go(p: Point, zoom: Double = 15.0) {
+        stopFollowing()
+        map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).build()), 900)
+    }
+    fun north() {
+        if (follow == Follow.HEADING) follow(Follow.NORTH)
+        map?.animateCamera(CameraUpdateFactory.bearingTo(0.0), 350)
+    }
+    fun centre(): Point? = map?.cameraPosition?.target?.point()
+    fun camera(): CameraPosition? = map?.cameraPosition
+    fun view(): Box? = map?.projection?.visibleRegion?.latLngBounds?.let { Box(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast) }
+
+    /** Eigen positie tonen en volgen. Enkel oproepen als de toestemming er is. */
+    fun follow(mode: Follow) {
+        located = true
+        follow = mode
+        val m = map ?: return
+        m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
+    }
+    fun stopFollowing() { if (follow != Follow.OFF) { follow = Follow.OFF; if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
+
+    @SuppressLint("MissingPermission")
+    private fun locate(style: Style) {
+        val component = map?.locationComponent ?: return
+        val options = LocationComponentOptions.builder(context)
+            .foregroundTintColor(0xFF17724C.toInt()).backgroundTintColor(0xFFFFFFFF.toInt()).bearingTintColor(0xFF35C27E.toInt())
+            .accuracyColor(0xFF35C27E.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
+        component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(options).useDefaultLocationEngine(true).build())
+        component.isLocationComponentEnabled = true
+        component.renderMode = RenderMode.COMPASS
+        component.addOnCameraTrackingChangedListener(tracking)
+        val close = (map?.cameraPosition?.zoom ?: 0.0) < 14
+        component.setCameraMode(when (follow) { Follow.OFF -> CameraMode.NONE; Follow.NORTH -> CameraMode.TRACKING_GPS_NORTH; Follow.HEADING -> CameraMode.TRACKING_COMPASS },
+            700, if (close && follow != Follow.OFF) 15.5 else null, null, null, null)
+    }
+    private val tracking = object : OnCameraTrackingChangedListener {
+        override fun onCameraTrackingDismissed() { follow = Follow.OFF }
+        override fun onCameraTrackingChanged(mode: Int) = Unit
+    }
+    @SuppressLint("MissingPermission")
+    fun position(): Point? = if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.lastKnownLocation?.let { Point(it.latitude, it.longitude) } else null
+
+    companion object {
+        private const val CONTOURS = "hoogtelijnen"
+        private const val PIN = "gekozen"
+        fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
+        private fun LatLng.point() = Point(latitude, longitude)
+    }
+}
+
+/** Maakt de hoogtelijnen van één kaarttegel uit de hoogtetegel en zijn buren. */
+private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
+    private val cache = object : LinkedHashMap<TileId, FloatArray>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<TileId, FloatArray>?) = size > 24
+    }
+
+    private fun heights(t: TileId): FloatArray? {
+        synchronized(cache) { cache[t] }?.let { return it }
+        val data = try { tiles.load(Layer.HEIGHT, t) } catch (_: java.io.IOException) { return null }
+        val image = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return null
+        val pixels = IntArray(SIZE * SIZE)
+        image.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+        image.recycle()
+        return FloatArray(pixels.size) { Contours.terrarium(pixels[it]) }.also { synchronized(cache) { cache[t] = it } }
+    }
+
+    override fun getFeaturesForBounds(bounds: LatLngBounds, zoom: Int): FeatureCollection {
+        val middle = bounds.center
+        val tile = TileId(zoom, floor(Geo.tileX(middle.longitude, zoom)).toInt(), floor(Geo.tileY(middle.latitude, zoom)).toInt())
+        // Boven zoom 12 delen we een hoogtetegel op: fijner dan 30 m wordt de bron toch niet.
+        val z = minOf(zoom, 12)
+        val step = 1 shl (zoom - z)
+        val source = TileId(z, tile.x / step, tile.y / step)
+        val main = heights(source) ?: return FeatureCollection.fromFeatures(emptyList<Feature>())
+        val right = heights(source.copy(x = source.x + 1))
+        val below = heights(source.copy(y = source.y + 1))
+        val corner = heights(source.copy(x = source.x + 1, y = source.y + 1))
+        // Eén extra rij en kolom uit de buurtegels, zodat lijnen over de naad doorlopen.
+        val n = SIZE + 1
+        val grid = FloatArray(n * n) { i ->
+            val x = i % n; val y = i / n
+            when {
+                x < SIZE && y < SIZE -> main[y * SIZE + x]
+                y < SIZE -> right?.get(y * SIZE) ?: main[y * SIZE + SIZE - 1]
+                x < SIZE -> below?.get(x) ?: main[(SIZE - 1) * SIZE + x]
+                else -> corner?.get(0) ?: main[SIZE * SIZE - 1]
+            }
+        }
+        val interval = Contours.interval(zoom)
+        val part = SIZE / step
+        val x0 = (tile.x % step) * part; val y0 = (tile.y % step) * part
+        val m = part + 1
+        val smooth = Contours.smooth(grid, n)
+        val window = if (step == 1) smooth else FloatArray(m * m) { smooth[(y0 + it / m) * n + x0 + it % m] }
+        val features = Contours.trace(window, m, interval).map { line ->
+            val points = (0 until line.points.size / 2).map { i ->
+                org.maplibre.geojson.Point.fromLngLat(Geo.lon(source.x + (x0 + line.points[2 * i] + .5) / SIZE, z), Geo.lat(source.y + (y0 + line.points[2 * i + 1] + .5) / SIZE, z))
+            }
+            Feature.fromGeometry(LineString.fromLngLats(points)).apply {
+                addNumberProperty("hoogte", line.height)
+                addBooleanProperty("groot", line.height % (interval * 5) == 0)
+            }
+        }
+        return FeatureCollection.fromFeatures(features)
+    }
+    private companion object { const val SIZE = 256 }
+}
+
+/** De kaart zelf. Ze tekent in een TextureView: enkel dan kan het glas erboven haar breken. */
+@Composable
+fun FamoMap(control: MapControl, tiles: Tiles, start: CameraPosition, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val view = remember {
+        MapLibre.getInstance(context.applicationContext)
+        // Altijd "verbonden": of er internet is, zoekt Tiles zelf uit. Anders zou MapLibre offline niets meer vragen.
+        MapLibre.setConnected(true)
+        HttpRequestUtil.setOkHttpClient(tiles.client)
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true).attributionEnabled(false).logoEnabled(false).compassEnabled(false)
+            .compassGravity(Gravity.TOP)).apply { onCreate(null) }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, view) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> view.onStart()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_STOP -> view.onStop()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        view.getMapAsync { control.attach(it, start) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            control.detach()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
+            view.onDestroy()
+        }
+    }
+    AndroidView({ view }, modifier.fillMaxSize())
+}

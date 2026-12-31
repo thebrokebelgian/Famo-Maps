@@ -1,0 +1,1 @@
+De componenten LiquidBottomTab, LiquidBottomTabs, LiquidButton, LiquidToggle, InteractiveHighlight, DampedDragAnimation en DragGestureInspector komen uit Kyant0/AndroidLiquidGlass, tag 1.0.6, https://github.com/Kyant0/AndroidLiquidGlass/tree/1.0.6, onder de Apache License 2.0. Famo Maps wijzigt de kleuren van de tabbalk en de schakelaar; zie de kop van elk bestand.

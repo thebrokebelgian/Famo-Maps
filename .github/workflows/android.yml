@@ -1,0 +1,62 @@
+name: Android APK
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  spoor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Maand voor de cache
+        id: maand
+        run: echo "nu=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: app/src/main/assets/spoor.pmtiles
+          key: spoor-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/spoor.*') }}
+      - run: python3 tools/spoor.py --test
+      - name: Spoorkaart bouwen uit OpenStreetMap
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool tippecanoe
+          tools/spoor.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spoorkaart
+          path: app/src/main/assets/spoor.pmtiles
+          compression-level: 0
+          retention-days: 7
+  build:
+    needs: spoor
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: spoorkaart
+          path: app/src/main/assets
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.1.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.0'
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FamoMaps-debug
+          path: app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,420 @@
+package be.thebrokebelgian.famomaps
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import java.util.Locale
+import kotlin.math.abs
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+
+enum class Tab(val label: String, val glyph: Glyph) { MAP("Kaart", Glyph.MAP), SAVED("Bewaard", Glyph.STAR), SETTINGS("Instellingen", Glyph.GEAR) }
+
+fun size(bytes: Long): String = if (bytes < 1_000_000) "minder dan 1 MB" else if (bytes < 1_000_000_000) "${bytes / 1_000_000} MB" else "%.1f GB".format(Locale.forLanguageTag("nl-BE"), bytes / 1e9)
+
+@Composable
+fun FamoApp(ui: Ui) {
+    val dark = isDark
+    val overlay = remember { Overlay() }
+    val content = rememberLayerBackdrop()
+    val scene = rememberLayerBackdrop()
+    var searching by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val start = remember { ui.start.let { CameraPosition.Builder().target(LatLng(it.first, it.second)).zoom(it.third).build() } }
+    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }) }
+
+    CompositionLocalProvider(LocalOverlay provides overlay) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(content)) {
+                FamoMap(ui.control, ui.tiles, start)
+                AnimatedVisibility(ui.tab != Tab.MAP, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }) {
+                        Box(Modifier.fillMaxSize().layerBackdrop(scene).scene(dark))
+                        CompositionLocalProvider(LocalBackdrop provides scene) {
+                            if (ui.tab == Tab.SETTINGS) Settings(ui) else Saved(ui)
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalBackdrop provides content) {
+                if (ui.tab == Tab.MAP) MapChrome(ui, searching) { searching = it }
+                Column(Modifier.align(Alignment.BottomCenter)) {
+                    SnackbarHost(ui.snackbar, Modifier.padding(horizontal = 6.dp))
+                    if (!searching) Tabs(ui, content)
+                }
+                overlay.content?.invoke()
+            }
+        }
+        BackHandler(ui.tab != Tab.MAP) { ui.tab = Tab.MAP }
+        BackHandler(ui.tab == Tab.MAP && ui.selected != null) { ui.select(null) }
+        BackHandler(searching) { focus.clearFocus(); searching = false }
+        BackHandler(overlay.content != null) { overlay.close() }
+    }
+}
+
+@Composable
+private fun Tabs(ui: Ui, backdrop: com.kyant.backdrop.Backdrop) {
+    val scheme = MaterialTheme.colorScheme
+    val current = rememberUpdatedState(ui.tab)
+    val selected = remember { { current.value.ordinal } }
+    LiquidBottomTabs(selected, { ui.tab = Tab.entries[it] }, backdrop, Tab.entries.size, !isDark, if (isDark) Color(0xFF8AEBBB) else scheme.primary,
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Tab.entries.forEach { t ->
+            LiquidBottomTab(onClick = { ui.tab = t }) {
+                Icon(t.glyph, tint = scheme.onSurface)
+                Text(t.label, fontSize = 11.sp, color = scheme.onSurface, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val overlay = LocalOverlay.current
+    val control = ui.control
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
+        if (given.values.any { it }) control.follow(Follow.NORTH) else ui.say("Zonder toestemming voor je locatie kan de kaart je niet volgen.")
+    }
+    fun allowed() = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SearchBar(ui, searching, onSearching)
+        if (searching) Results(ui) { onSearching(false) }
+        else Column(Modifier.align(Alignment.End).width(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersModal(ui, overlay::close) } }
+            if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat()) { control.north() }
+            SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
+                if (!allowed()) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                else control.follow(if (control.follow == Follow.NORTH) Follow.HEADING else Follow.NORTH)
+            }
+        }
+    }
+    if (!searching) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Sources(ui)
+        AnimatedVisibility(ui.selected != null, enter = fadeIn() + slideInVertically(tween(360, easing = Drawer)) { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+            // De laatste plek blijft staan zolang de kaart wegschuift.
+            var last by remember { mutableStateOf(ui.selected) }
+            ui.selected?.let { last = it }
+            last?.let { PlaceCard(ui, it) }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.glassEdge(radius: androidx.compose.ui.unit.Dp) = border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), RoundedCornerShape(radius))
+
+@Composable
+private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) Famo.Leaf.copy(alpha = .28f) else Color.Transparent)
+        .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.rotate(angle)) { Icon(glyph, tint = if (on) scheme.primary else scheme.onSurface) }
+    }
+}
+
+@Composable
+private fun SearchBar(ui: Ui, searching: Boolean, onSearching: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(start = 18.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Glyph.SEARCH, 20.dp)
+        BasicTextField(ui.query, ui::type, Modifier.weight(1f).onFocusChanged { if (it.isFocused) onSearching(true) }.semantics { contentDescription = "Zoek een plaats of adres" },
+            singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(Famo.Leaf),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions { ui.results?.firstOrNull()?.let { ui.open(it); focus.clearFocus(); onSearching(false) } },
+            decorationBox = { field ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (ui.query.isEmpty()) Text("Waar naartoe?", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                    field()
+                }
+            })
+        if (searching) Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.type(""); focus.clearFocus(); onSearching(false) }
+            .semantics { contentDescription = "Zoeken sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
+    }
+}
+
+@Composable
+private fun Results(ui: Ui, onDone: () -> Unit) {
+    val focus = LocalFocusManager.current
+    val shape = RoundedCornerShape(26.dp)
+    val q = ui.query.trim()
+    val saved = ui.places.filter { q.isEmpty() || it.name.contains(q, true) }.take(if (q.isEmpty()) 6 else 2)
+    val found = ui.results.orEmpty().filter { r -> saved.none { it.name == r.name && Geo.metres(it.at, r.at) < 50 } }
+    val here = remember(ui.results) { ui.control.position() ?: ui.control.centre() }
+    Column(Modifier.fillMaxWidth().imePadding().clip(shape).glass(26.dp, Material.MODAL).glassEdge(26.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        (saved + found).forEach { p ->
+            TileRow(Famo.Leaf.copy(alpha = .22f), { Icon(if (p.id != 0L) Glyph.STAR else Glyph.PIN) }, { ui.open(p); focus.clearFocus(); onDone() },
+                trailing = { if (here != null) Detail(distance(Geo.metres(here, p.at))) }) {
+                Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (p.detail.isNotEmpty()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val hint = when {
+            ui.searchError -> "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel."
+            ui.results?.isEmpty() == true && saved.isEmpty() -> "Niets gevonden."
+            q.length < 2 && saved.isEmpty() -> "Typ een plaats, adres of station."
+            else -> null
+        }
+        if (hint != null) Box(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) { Detail(hint) }
+    }
+}
+
+@Composable
+private fun Sources(ui: Ui) {
+    val overlay = LocalOverlay.current
+    val text = when {
+        ui.base == BaseMap.SATELLITE -> "© OpenStreetMap, luchtfoto's: zie bronnen"
+        ui.rail -> "© OpenStreetMap, stijl: OpenRailwayMap"
+        else -> "© OpenStreetMap"
+    }
+    Text(text, Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
+        .clickable(onClickLabel = "Bronnen tonen") { overlay.show { SourcesModal(overlay::close) } }.padding(horizontal = 9.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+}
+
+@Composable
+private fun PlaceCard(ui: Ui, p: Place) {
+    val here = remember(p) { ui.control.position() }
+    val saved = ui.places.any { it.id == p.id && p.id != 0L }
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Detail(listOfNotNull(p.detail.ifEmpty { null }, here?.let { "op " + distance(Geo.metres(it, p.at)) }).joinToString(", "))
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.select(null) }.semantics { contentDescription = "Sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
+        }
+        FormButton(if (saved) "Niet meer bewaren" else "Bewaren", Modifier.fillMaxWidth(), primary = !saved) { ui.toggleSaved(p) }
+    }
+}
+
+@Composable
+private fun LayersModal(ui: Ui, onClose: () -> Unit) {
+    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)
+    LiquidModal("Kaartlagen", onClose, dismiss = "Klaar") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BaseMap.entries.forEach { b -> BaseTile(b, ui.base == b, Modifier.weight(1f)) { ui.choose(b) } }
+        }
+        HorizontalDivider(color = line)
+        ToggleRow("Spoorweglaag", ui.rail, "Bovenop de gekozen kaart", framed = false, onChange = ui::showRail)
+        if (ui.rail) RailMode.entries.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { m ->
+                    val on = ui.railMode == m
+                    Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Rail) else Modifier).selectable(on, role = Role.RadioButton) { ui.choose(m) }.heightIn(min = 46.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(m.label, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+        if (ui.rail) RailLegend(ui.railMode)
+    }
+}
+
+/** Klein voorbeeld van een kaartsoort, getekend in de kleuren van die kaart. */
+@Composable
+private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDark
+    val shape = RoundedCornerShape(20.dp)
+    Column(modifier.clip(shape).background(if (on) Famo.Leaf.copy(alpha = .22f) else Color.White.copy(alpha = if (dark) .06f else .40f))
+        .border(if (on) 2.dp else 1.dp, if (on) Famo.Leaf else scheme.onSurface.copy(alpha = .20f), shape).selectable(on, role = Role.RadioButton, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))) {
+            val w = size.width; val h = size.height
+            fun curve(vararg p: Float) = Path().apply { moveTo(p[0] * w, p[1] * h); cubicTo(p[2] * w, p[3] * h, p[4] * w, p[5] * h, p[6] * w, p[7] * h) }
+            val photo = base == BaseMap.SATELLITE
+            drawRect(if (photo) Color(0xFF3E5B34) else if (dark) Color(0xFF172C22) else Color(0xFFE8EFEB))
+            drawCircle(if (photo) Color(0xFF2B4526) else if (dark) Color(0xFF1B4A34) else Color(0xFFBBDDC6), h * .62f, Offset(w * .12f, h * .1f))
+            if (photo) {
+                drawRect(Color(0xFF7A7A4A), Offset(w * .58f, h * .05f), androidx.compose.ui.geometry.Size(w * .5f, h * .36f))
+                drawRect(Color(0xFF5D7440), Offset(w * .5f, h * .62f), androidx.compose.ui.geometry.Size(w * .3f, h * .5f))
+            }
+            drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF17627A) else Color(0xFFA6D8E7), style = Stroke(h * .16f))
+            if (base == BaseMap.TOPO) {
+                val c = if (dark) Color(0xFF8FC7AC) else Color(0xFF8A7350)
+                for (i in 1..5) drawCircle(c.copy(alpha = .7f), h * (.14f + i * .15f), Offset(w * .66f, h * .34f), style = Stroke(1.dp.toPx()))
+            } else {
+                val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFF577F6C) else Color.White
+                drawPath(curve(.2f, -.1f, .35f, .4f, .5f, .5f, 1.1f, .22f), road, style = Stroke(3.dp.toPx()))
+                drawPath(curve(.78f, -.1f, .7f, .4f, .86f, .6f, .72f, 1.1f), road, style = Stroke(2.dp.toPx()))
+            }
+        }
+        Text(base.label, Modifier.padding(vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
+    }
+}
+
+@Composable
+private fun RailLegend(mode: RailMode) {
+    val dark = isDark
+    val items = when (mode) {
+        RailMode.INFRA -> listOf(0xFFFF0C00 to "Hogesnelheid", 0xFFFF8100 to "Hoofdlijn", 0xFFC4B600 to "Zijlijn", (if (dark) 0xFFC9B27A else 0xFF4A4A4A) to "Zijspoor", 0xFFD877B8 to "Tram", (if (dark) 0xFFA08C80 else 0xFF70584D) to "Buiten dienst")
+        RailMode.SPEED -> listOf(0xFF3E5BDB to "20 km/u", 0xFF1AD4D0 to "90 km/u", 0xFF09DC6B to "120 km/u", 0xFF73E600 to "160 km/u", 0xFFD9E335 to "200 km/u", 0xFFF25A17 to "300 km/u")
+        RailMode.POWER -> listOf((if (dark) 0xFF5B7CFF else 0xFF0000FF) to "3 kV gelijk", 0xFF0098CB to "1,5 kV gelijk", 0xFF00CB66 to "15 kV wissel", 0xFFFF2020 to "25 kV wissel", 0xFFFF79B8 to "Onder 750 V", (if (dark) 0xFF8A9A92 else 0xFF2B2B2B) to "Geen of onbekend")
+        RailMode.SIGNALS -> listOf(0xFFFFC107 to "Sein, zichtbaar vanaf straatniveau")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { (c, t) ->
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(18.dp, 4.dp).clip(CircleShape).background(Color(c))); Detail(t, MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun pagePadding(): PaddingValues {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return PaddingValues(start = 20.dp, end = 20.dp, top = top + 16.dp, bottom = bottom + 96.dp)
+}
+
+@Composable
+private fun Saved(ui: Ui) {
+    val here = ui.control.position() ?: ui.control.centre()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Bewaard", style = MaterialTheme.typography.headlineMedium) }
+        item {
+            if (ui.places.isEmpty()) GlassCard { Text("Nog niets bewaard. Tik op de kaart op een plek, of hou je vinger ergens op, en kies Bewaren.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else GlassGroup(ui.places.sortedBy { it.name.lowercase() }) { p ->
+                TileRow(Famo.Leaf.copy(alpha = .22f), { Icon(Glyph.STAR) }, { ui.open(p) }, trailing = {
+                    if (here != null) Detail(distance(Geo.metres(here, p.at)))
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.toggleSaved(p) }.semantics { contentDescription = "${p.name} verwijderen" },
+                        contentAlignment = Alignment.Center) { Icon(Glyph.TRASH, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant) }
+                }) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (p.detail.isNotEmpty()) Detail(p.detail)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Settings(ui: Ui) {
+    val overlay = LocalOverlay.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Instellingen", style = MaterialTheme.typography.headlineMedium)
+        SectionTitle("Weergave")
+        GlassCard {
+            Choice(listOf("Donker", "Licht", "Systeem"), when (ui.theme) { ThemeChoice.DARK -> "Donker"; ThemeChoice.LIGHT -> "Licht"; ThemeChoice.SYSTEM -> "Systeem" }) {
+                ui.choose(when (it) { "Donker" -> ThemeChoice.DARK; "Licht" -> ThemeChoice.LIGHT; else -> ThemeChoice.SYSTEM })
+            }
+        }
+        SectionTitle("Offline", if (ui.used.first > 0) size(ui.used.first) else "")
+        GlassCard {
+            val box = remember(ui.tab) { ui.control.view() }
+            val count = box?.let(Tiles::tiles) ?: 0
+            Detail("Bewaart de gewone en de topografische kaart van wat nu in beeld is. Zoom op de kaart uit voor een groter gebied. Wat je al bekeek, blijft vanzelf ook zonder internet zichtbaar.")
+            val progress = ui.download
+            if (progress != null) {
+                ProgressBar(progress.done / progress.total.toFloat())
+                Text("${progress.done} van ${progress.total} stukken", style = MaterialTheme.typography.bodyMedium)
+                FormButton("Stoppen", Modifier.fillMaxWidth()) { ui.stopDownload() }
+            } else {
+                val fits = count in 1..MAX_TILES
+                FormButton(if (fits) "Dit gebied downloaden" else "Zoom eerst verder in", Modifier.fillMaxWidth(), primary = true, enabled = fits) { box?.let(ui::startDownload) }
+                if (fits) Detail("$count stukken, ongeveer ${size(count * AVERAGE_BYTES)}. Hou de app open tijdens het downloaden.")
+                if (ui.used.first > 0) FormButton("Gedownloade gebieden wissen", Modifier.fillMaxWidth()) {
+                    overlay.show { ConfirmModal("Gebieden wissen?", "Je kan ze later opnieuw downloaden.", "Wissen", overlay::close) { ui.clearOffline() } }
+                }
+            }
+        }
+        SectionTitle("Over")
+        GlassCard {
+            Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous, en met de spoorlaag aan ook je zoektekst naar OpenRailwayMap.")
+            FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
+        }
+    }
+}
+
+/** Genoeg voor ongeveer heel België in één keer. */
+private const val MAX_TILES = 45_000
+private const val AVERAGE_BYTES = 22_000L
+
+@Composable
+private fun SourcesModal(onClose: () -> Unit) {
+    val uri = LocalUriHandler.current
+    LiquidModal("Bronnen", onClose, dismiss = "Sluiten") {
+        listOf(
+            Triple("OpenStreetMap", "Kaartgegevens, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
+            Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
+            Triple("OpenRailwayMap", "Kleuren van de spoorlaag en zoeken naar spoorpunten", "https://openrailwaymap.app"),
+            Triple("Terrain Tiles", "Hoogtegegevens: Mapzen, SRTM, EU-DEM en andere", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"),
+            Triple("Digitaal Vlaanderen", "Luchtfoto's Vlaanderen en Brussel", "https://www.vlaanderen.be/digitaal-vlaanderen"),
+            Triple("Service public de Wallonie", "Luchtfoto's Wallonië", "https://geoportail.wallonie.be"),
+            Triple("PDOK", "Luchtfoto's Nederland, CC BY 4.0", "https://www.pdok.nl"),
+            Triple("IGN Géoplateforme", "Luchtfoto's Frankrijk", "https://geoservices.ign.fr"),
+            Triple("Sentinel-2 cloudless", "EOX, bevat gewijzigde Copernicus Sentinel-gegevens 2020, CC BY-NC-SA 4.0", "https://s2maps.eu"),
+            Triple("Transitous", "Zoeken naar plaatsen, adressen en haltes", "https://transitous.org/sources/"),
+            Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),
+            Triple("AndroidLiquidGlass", "Glaseffect door Kyant, Apache 2.0", "https://github.com/Kyant0/AndroidLiquidGlass")
+        ).forEach { (name, what, link) ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { uri.openUri(link) }.padding(vertical = 4.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Detail(what)
+            }
+        }
+    }
+}

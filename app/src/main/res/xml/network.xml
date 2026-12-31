@@ -1,0 +1,10 @@
+<network-security-config>
+    <!-- De server van Wallonië stuurt zijn tussencertificaat niet mee. Het staat daarom hier; het is ondertekend door GlobalSign Root R46. Geldig tot juni 2029. -->
+    <domain-config>
+        <domain includeSubdomains="false">geoservices.wallonie.be</domain>
+        <trust-anchors>
+            <certificates src="system"/>
+            <certificates src="@raw/globalsign_gcc_r46"/>
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

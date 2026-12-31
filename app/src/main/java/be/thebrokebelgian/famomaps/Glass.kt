@@ -1,0 +1,330 @@
+package be.thebrokebelgian.famomaps
+
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.catalog.components.LiquidToggle
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// Vormgeving overgenomen van TCS Shift: zwevende capsules en rustig glas, hier met groen als basis.
+
+val LocalBackdrop = staticCompositionLocalOf<Backdrop> { error("Geen backdrop") }
+
+/** Vensters worden boven alles getekend, zodat hun glas het hele scherm kan breken. */
+class Overlay {
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+        private set
+    fun show(c: @Composable () -> Unit) { content = c }
+    fun close() { content = null }
+}
+val LocalOverlay = staticCompositionLocalOf<Overlay> { error("Geen overlay") }
+
+val Drawer = CubicBezierEasing(.32f, .72f, 0f, 1f)
+
+fun Modifier.scene(dark: Boolean): Modifier = drawWithCache {
+    val base = Brush.linearGradient(
+        if (dark) listOf(Color(0xFF0F1D17), Color(0xFF15382A), Color(0xFF0C1812)) else listOf(Color(0xFFF2FAF5), Color(0xFFDDF0E5), Color(0xFFF4FBF7)))
+    val glows = if (dark) listOf(Color(0xFF1C7A50), Color(0xFF1D5C44), Color(0xFF14705A)) else listOf(Color(0xFF9FE3BF), Color(0xFFC9E9D5), Color(0xFFA9E0CB))
+    val centers = listOf(Offset(size.width * .12f, size.height * .12f), Offset(size.width * .94f, size.height * .48f), Offset(size.width * .15f, size.height * .92f))
+    val brushes = glows.mapIndexed { i, c ->
+        Brush.radialGradient(listOf(c.copy(alpha = if (dark) .62f else .80f), c.copy(alpha = 0f)), centers[i], size.maxDimension * if (i == 1) .48f else .40f)
+    }
+    onDrawBehind { drawRect(base); brushes.forEach { drawRect(it) } }
+}
+
+enum class Material { CARD, MODAL }
+
+@Composable
+fun Modifier.glass(radius: Dp, material: Material = Material.CARD): Modifier {
+    val dark = isDark
+    val surface = when (material) {
+        Material.MODAL -> if (dark) Color(0xFF11251C).copy(alpha = .82f) else Color(0xFFF6FCF9).copy(alpha = .82f)
+        Material.CARD -> if (dark) Color(0xFF11251C).copy(alpha = .60f) else Color.White.copy(alpha = .58f)
+    }
+    // Voor Android 12 bestaat er geen blur: dan een bijna dekkend vlak, anders loopt de tekst eronder erdoor.
+    val tint = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) surface.copy(alpha = .95f) else surface
+    return drawBackdrop(backdrop = LocalBackdrop.current, shape = { RoundedCornerShape(radius) }, effects = {
+        vibrancy()
+        blur((if (material == Material.MODAL) 12.dp else 8.dp).toPx())
+        val bend = (if (material == Material.MODAL) 24.dp else 16.dp).toPx()
+        lens((if (material == Material.MODAL) 24.dp else 12.dp).toPx(), bend)
+    }, onDrawSurface = { drawRect(tint) })
+}
+
+/** Zachte indruk en natrilling bij het aanraken. */
+@Composable
+fun liquidPress(source: MutableInteractionSource): Modifier {
+    val press = remember { Animatable(0f) }
+    val wobble = remember { Animatable(0f) }
+    LaunchedEffect(source) {
+        var heldAt = 0L
+        var job: Job? = null
+        source.interactions.collect { event ->
+            when (event) {
+                is PressInteraction.Press -> {
+                    heldAt = SystemClock.uptimeMillis(); job?.cancel()
+                    job = launch { launch { press.animateTo(1f, spring(.46f, 570f, .001f)) }; launch { wobble.snapTo(0f) } }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    job?.cancel()
+                    job = launch {
+                        delay((90L - (SystemClock.uptimeMillis() - heldAt)).coerceAtLeast(0L))
+                        launch { press.animateTo(0f, spring(.35f, 350f, .001f)) }
+                        launch { wobble.animateTo(0f, spring(.29f, 386f, .001f), initialVelocity = 34f) }
+                    }
+                }
+            }
+        }
+    }
+    return Modifier.graphicsLayer {
+        val p = press.value.coerceIn(0f, 1.2f)
+        val w = wobble.value.coerceIn(-1f, 1f) * .018f
+        scaleX = 1f + .055f * p + w
+        scaleY = 1f + .055f * p - w
+    }
+}
+
+/** Glasrand die boven en onder oplicht. */
+@Composable
+private fun rim(strong: Boolean): Brush {
+    val dark = isDark
+    val (a, b, c) = if (strong) Triple(.95f, .12f, .70f) else if (dark) Triple(.50f, .05f, .23f) else Triple(.96f, .05f, .72f)
+    return Brush.linearGradient(listOf(Color.White.copy(alpha = a), Color.White.copy(alpha = b), Color.White.copy(alpha = c)))
+}
+
+@Composable
+fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(modifier.fillMaxWidth().clip(shape).glass(26.dp)
+        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), shape).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+/** Verwante rijen samen in één kaart, met een dunne lijn ertussen. */
+@Composable
+fun <T> GlassGroup(items: List<T>, row: @Composable (T) -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)
+    Column(Modifier.fillMaxWidth().clip(shape).glass(26.dp).border(1.dp, line, shape)) {
+        items.forEachIndexed { i, item ->
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = line)
+            row(item)
+        }
+    }
+}
+
+/** Rij met een tegel links. */
+@Composable
+fun TileRow(tileColor: Color, tile: @Composable ColumnScope.() -> Unit, onClick: () -> Unit,
+            trailing: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(tileColor),
+            Arrangement.Center, Alignment.CenterHorizontally, tile)
+        Column(Modifier.weight(1f), content = content)
+        trailing()
+    }
+}
+
+@Composable
+fun SectionTitle(title: String, total: String = "") {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Text(total, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun Detail(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+
+@Composable
+fun FormButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val shaped = modifier.heightIn(min = 50.dp).then(liquidPress(source))
+    val shape = RoundedCornerShape(24.dp)
+    val padding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+    if (primary) Button(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
+        colors = ButtonDefaults.buttonColors(Famo.Leaf, Famo.Night, scheme.onSurface.copy(alpha = .12f), scheme.onSurface.copy(alpha = .38f))) {
+        Text(text, maxLines = 1)
+    } else OutlinedButton(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
+        border = BorderStroke(1.dp, scheme.onSurface.copy(alpha = .30f)),
+        colors = ButtonDefaults.outlinedButtonColors(scheme.surface.copy(alpha = .30f), scheme.onSurface)) {
+        Text(text, maxLines = 1)
+    }
+}
+
+/** Vlak en rand die alle invoervelden delen. */
+@Composable
+fun Modifier.field(): Modifier {
+    val shape = RoundedCornerShape(22.dp)
+    val dark = isDark
+    return clip(shape).background(Color.White.copy(alpha = if (dark) .07f else .40f))
+        .border(1.dp, if (dark) Color.White.copy(alpha = .24f) else Famo.Night.copy(alpha = .16f), shape)
+}
+
+@Composable
+fun ToggleRow(label: String, checked: Boolean, detail: String? = null, framed: Boolean = true, onChange: (Boolean) -> Unit) {
+    val state = rememberUpdatedState(checked)
+    val change = rememberUpdatedState(onChange)
+    Row(Modifier.fillMaxWidth().then(if (framed) Modifier.field() else Modifier)
+        .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        .padding(horizontal = if (framed) 16.dp else 0.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) { Text(label); if (detail != null) Detail(detail) }
+        LiquidToggle(selected = { state.value }, onSelect = { change.value(it) }, backdrop = LocalBackdrop.current)
+    }
+}
+
+/** Keuze tussen enkele opties naast elkaar. */
+@Composable
+fun Choice(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            val on = o == selected
+            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Leaf) else Modifier)
+                .selectable(on, role = Role.Tab) { onSelect(o) }.heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
+                Text(o, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+enum class Glyph(val path: String) {
+    SEARCH("M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0 -13zM15.4 15.4L20 20"),
+    MAP("M9 4L3.5 6.5v13L9 17l6 3 5.5 -2.5v-13L15 7zM9 4v13M15 7v13"),
+    STAR("M12 3.8l2.5 5.2 5.7 .8 -4.1 4 1 5.7L12 16.8l-5.1 2.7 1 -5.7 -4.1 -4 5.7 -.8z"),
+    GEAR("M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"),
+    LAYERS("M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 12.5L12 17l8.5 -4.5M3.5 16.2L12 20.7l8.5 -4.5"),
+    LOCATE("M20 4L4 11l7 2 2 7z"),
+    NORTH("M12 4l5 15 -5 -3.500 -5 3.500z"),
+    PIN("M12 21c-1.8 -4.5 -7 -6.5 -7 -11.5a7 7 0 0 1 14 0c0 5 -5.2 7 -7 11.5zM12 7.5a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4z"),
+    TRAIN("M9 3h6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6a4 4 0 0 1 -4 -4v-6a4 4 0 0 1 4 -4zM5 10h14M8 18l-2 3M16 18l2 3"),
+    DOWN("M12 4v11M6.5 10L12 15.5l5.5 -5.5M5 20h14"),
+    CLOSE("M6 6l12 12M18 6L6 18"),
+    TRASH("M5 7h14M9.5 7V4.500h5V7M7 7l1 13h8l1 -13")
+}
+
+@Composable
+fun Icon(glyph: Glyph, size: Dp = 22.dp, tint: Color = LocalContentColor.current, width: Float = 1.8f) {
+    val path = remember(glyph) { PathParser().parsePathString(glyph.path).toPath() }
+    Canvas(Modifier.size(size)) {
+        scale(this.size.width / 24f, pivot = Offset.Zero) {
+            drawPath(path, tint, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@Composable
+fun RoundButton(glyph: Glyph, label: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(Modifier.size(52.dp, 44.dp).then(liquidPress(source)).field()
+        .clickable(source, null, role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) { Icon(glyph, 20.dp) }
+}
+
+@Composable
+fun ProgressBar(share: Float) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = .16f)
+    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        val round = CornerRadius(size.height / 2)
+        drawRoundRect(track, cornerRadius = round)
+        if (share > 0f) drawRoundRect(Famo.Leaf, size = Size((size.width * share).coerceAtLeast(size.height), size.height), cornerRadius = round)
+    }
+}
+
+/** Formulier of vraag als glazen venster, met de knoppen altijd in beeld. */
+@Composable
+fun LiquidModal(title: String, onDismiss: () -> Unit, confirm: String? = null, onConfirm: () -> Unit = {}, enabled: Boolean = true,
+                dismiss: String = "Annuleren", error: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val dark = isDark
+    val shape = RoundedCornerShape(34.dp)
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, spring(.41f, 386f, .0005f)) }
+    val scrim = Color.Black.copy(alpha = if (dark) .32f else .20f)
+    Box(Modifier.fillMaxSize().background(scrim), contentAlignment = Alignment.Center) {
+        val close = rememberUpdatedState(onDismiss)
+        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { close.value() } })
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().graphicsLayer {
+                val p = enter.value
+                alpha = p.coerceIn(0f, 1f); scaleX = .90f + .10f * p; scaleY = .94f + .06f * p; translationY = (1f - p) * 28.dp.toPx()
+            }.clip(shape).glass(34.dp, Material.MODAL).border(1.5.dp, rim(false), shape)
+                .semantics { paneTitle = title }.pointerInput(Unit) { detectTapGestures {} }.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+                    if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FormButton(dismiss, Modifier.weight(1f)) { onDismiss() }
+                        if (confirm != null) FormButton(confirm, Modifier.weight(1f), primary = true, enabled = enabled, onClick = onConfirm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfirmModal(title: String, text: String, action: String, onDismiss: () -> Unit, cancel: String = "Annuleren", onConfirm: () -> Unit) {
+    LiquidModal(title, onDismiss, action, { onDismiss(); onConfirm() }, dismiss = cancel) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

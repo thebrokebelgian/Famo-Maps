@@ -1,0 +1,127 @@
+package be.thebrokebelgian.famomaps
+
+import android.content.Context
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Nederlandse namen voor de soorten uit OpenStreetMap. */
+object Kinds {
+    private val names = mapOf(
+        "station" to "Station", "halt" to "Halte", "tram_stop" to "Tramhalte", "bus_stop" to "Bushalte", "yard" to "Rangeerstation", "junction" to "Aansluiting",
+        "city" to "Stad", "town" to "Stad", "village" to "Dorp", "hamlet" to "Gehucht", "suburb" to "Wijk", "neighbourhood" to "Buurt", "quarter" to "Wijk",
+        "restaurant" to "Restaurant", "fast_food" to "Snackbar", "cafe" to "Café", "bar" to "Bar", "pub" to "Café", "supermarket" to "Supermarkt", "bakery" to "Bakkerij",
+        "school" to "School", "college" to "School", "university" to "Universiteit", "hospital" to "Ziekenhuis", "pharmacy" to "Apotheek", "museum" to "Museum",
+        "park" to "Park", "place_of_worship" to "Gebedshuis", "bicycle" to "Fietswinkel", "bicycle_parking" to "Fietsenstalling", "bicycle_rental" to "Fietsverhuur",
+        "parking" to "Parking", "fuel" to "Tankstation", "hotel" to "Hotel", "lodging" to "Overnachting", "camp_site" to "Camping", "attraction" to "Bezienswaardigheid",
+        "castle" to "Kasteel", "viewpoint" to "Uitzichtpunt", "drinking_water" to "Drinkwater", "toilets" to "Toilet", "library" to "Bibliotheek", "theatre" to "Theater",
+        "cinema" to "Bioscoop", "peak" to "Top", "shop" to "Winkel", "clothing_store" to "Kledingwinkel", "bank" to "Bank", "post" to "Post", "house" to "Adres",
+        "residential" to "Straat", "street" to "Straat", "locality" to "Plaats", "district" to "Wijk", "county" to "Streek", "state" to "Regio", "country" to "Land")
+    /** De eerste soort die we kennen, anders gewoon "Plek". */
+    fun label(vararg kinds: String?): String = kinds.firstNotNullOfOrNull { names[it] } ?: "Plek"
+}
+
+fun distance(metres: Double): String = when {
+    metres < 1000 -> "${(metres / 10).toInt() * 10} m"
+    metres < 10_000 -> "%.1f km".format(Locale.forLanguageTag("nl-BE"), metres / 1000)
+    else -> "${Math.round(metres / 1000)} km"
+}
+
+/** Plaatsen, adressen en haltes zoeken via Transitous; met de spoorlaag aan ook spoorpunten op naam of afkorting via OpenRailwayMap. */
+class Search {
+    private val net = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build()
+
+    suspend fun find(text: String, near: Point?, rail: Boolean): List<Place> = coroutineScope {
+        val tracks = async { if (rail) try { facilities(get(railUrl(text))) } catch (_: IOException) { emptyList() } else emptyList() }
+        val places = parse(get(url(text, near)))
+        merge(places, tracks.await())
+    }
+
+    private fun url(text: String, near: Point?) = "https://api.transitous.org/api/v1/geocode".toHttpUrl().newBuilder().addQueryParameter("text", text).addQueryParameter("language", "nl").apply {
+        // Afgerond op een honderdste graad: genoeg om dichtbij eerst te tonen, zonder je exacte plek door te geven.
+        if (near != null) { addQueryParameter("place", "%.2f,%.2f".format(Locale.ROOT, near.lat, near.lon)); addQueryParameter("placeBias", "1") }
+    }.build()
+    private fun railUrl(text: String) = "https://openrailwaymap.app/api/facility".toHttpUrl().newBuilder().addQueryParameter("q", text).addQueryParameter("limit", "4").addQueryParameter("lang", "nl").build()
+
+    private suspend fun get(url: HttpUrl): String = withContext(Dispatchers.IO) {
+        net.newCall(Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body!!.string()
+        }
+    }
+
+    companion object {
+        private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
+        private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+        fun parse(json: String): List<Place> = JSONArray(json).objects().mapNotNull { r ->
+            val street = listOfNotNull(r.text("street"), r.text("houseNumber")).joinToString(" ").ifBlank { null }
+            val name = (if (r.text("type") == "ADDRESS" && r.text("houseNumber") != null) street else null) ?: r.text("name") ?: street ?: return@mapNotNull null
+            val areas = r.optJSONArray("areas")?.objects().orEmpty()
+            val town = (areas.lastOrNull { it.optBoolean("default") } ?: areas.filter { it.optInt("adminLevel") in 7..8 }.lastOrNull())?.text("name")
+            val kind = when (r.text("type")) { "STOP" -> if (r.optJSONArray("modes")?.toString()?.contains("RAIL") == true) "Station" else "Halte"; "ADDRESS" -> null; else -> r.text("category")?.let { Kinds.label(it.replace(Regex("_\\d+$"), "")) }?.takeIf { it != "Plek" } }
+            val country = r.text("country")?.takeIf { it != "BE" }?.let { Locale("", it).getDisplayCountry(Locale.forLanguageTag("nl-BE")) }
+            Place(name, listOfNotNull(kind, street?.takeIf { it != name }, listOfNotNull(r.text("zip"), town).joinToString(" ").takeIf { it.isNotBlank() && it != name }, country)
+                .distinct().joinToString(", "), Point(r.getDouble("lat"), r.getDouble("lon")))
+        }
+
+        fun facilities(json: String): List<Place> = JSONArray(json).objects().mapNotNull { r ->
+            val name = r.text("localized_name") ?: r.text("name") ?: return@mapNotNull null
+            // Deze dienst wisselt lengte en breedte om. In West-Europa is de breedte altijd het grootste getal.
+            val a = r.getDouble("latitude"); val b = r.getDouble("longitude")
+            Place(name, listOfNotNull(Kinds.label(r.text("feature")), r.text("railway_ref")).joinToString(", "), Point(maxOf(a, b), minOf(a, b)))
+        }
+
+        /** Hetzelfde station uit twee bronnen tonen we één keer. */
+        fun merge(places: List<Place>, rail: List<Place>): List<Place> = (rail + places).fold(emptyList<Place>()) { all, p ->
+            if (all.any { it.name.equals(p.name, true) && Geo.metres(it.at, p.at) < 600 }) all else all + p
+        }.take(10)
+    }
+}
+
+/** Instellingen en bewaarde plekken, enkel op dit toestel. */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("famo", Context.MODE_PRIVATE)
+
+    private inline fun <reified T : Enum<T>> read(key: String, default: T): T = prefs.getString(key, null)?.let { v -> enumValues<T>().firstOrNull { it.name == v } } ?: default
+    var theme: ThemeChoice
+        get() = read("thema", ThemeChoice.SYSTEM)
+        set(v) = prefs.edit().putString("thema", v.name).apply()
+    var base: BaseMap
+        get() = read("kaart", BaseMap.PLAIN)
+        set(v) = prefs.edit().putString("kaart", v.name).apply()
+    var rail: Boolean
+        get() = prefs.getBoolean("spoor", false)
+        set(v) = prefs.edit().putBoolean("spoor", v).apply()
+    var railMode: RailMode
+        get() = read("spoorsoort", RailMode.INFRA)
+        set(v) = prefs.edit().putString("spoorsoort", v.name).apply()
+
+    /** Laatste beeld van de kaart: breedte, lengte en zoom. Eerste keer: heel België. */
+    var view: Triple<Double, Double, Double>
+        get() = prefs.getString("beeld", null)?.split(";")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) } ?: Triple(50.75, 4.45, 7.2)
+        set(v) = prefs.edit().putString("beeld", "${v.first};${v.second};${v.third}").apply()
+
+    var places: List<Place>
+        get() = decode(prefs.getString("plekken", null) ?: "[]")
+        set(v) = prefs.edit().putString("plekken", encode(v)).apply()
+
+    companion object {
+        fun encode(places: List<Place>): String = JSONArray(places.map {
+            JSONObject().put("id", it.id).put("naam", it.name).put("detail", it.detail).put("lat", it.at.lat).put("lon", it.at.lon)
+        }).toString()
+        fun decode(json: String): List<Place> = JSONArray(json).let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Place(it.getString("naam"), it.getString("detail"), Point(it.getDouble("lat"), it.getDouble("lon")), it.getLong("id")) }
+        }
+    }
+}
