@@ -43,7 +43,7 @@ class Search {
 
     suspend fun find(text: String, near: Point?, rail: Boolean): List<Place> = coroutineScope {
         val tracks = async { if (rail) try { facilities(get(railUrl(text))) } catch (_: IOException) { emptyList() } else emptyList() }
-        val places = parse(get(url(text, near)))
+        val places = parse(get(url(text, near), TRANSITOUS_AGENT))
         merge(places, tracks.await())
     }
 
@@ -53,14 +53,17 @@ class Search {
     }.build()
     private fun railUrl(text: String) = "https://openrailwaymap.app/api/facility".toHttpUrl().newBuilder().addQueryParameter("q", text).addQueryParameter("limit", "4").addQueryParameter("lang", "nl").build()
 
-    private suspend fun get(url: HttpUrl): String = withContext(Dispatchers.IO) {
-        net.newCall(Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()).execute().use {
+    private suspend fun get(url: HttpUrl, agent: String = Tiles.AGENT): String = withContext(Dispatchers.IO) {
+        net.newCall(Request.Builder().url(url).header("User-Agent", agent).build()).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
             it.body!!.string()
         }
     }
 
     companion object {
+        /** Transitous vraagt naam, versie en een contactadres: https://transitous.org/api/ */
+        const val TRANSITOUS_AGENT = "FamoMaps/${BuildConfig.VERSION_NAME} (+https://github.com/thebrokebelgian/Famo-Maps)"
+
         private fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
         private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 
