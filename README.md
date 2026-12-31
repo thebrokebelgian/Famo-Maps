@@ -23,13 +23,14 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
+- `Perrons.kt` vult de sporen van NMBS-treinen aan via iRail.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
 - `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap.
 
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
 ## Bronnen
-OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
+OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
 
 Sentinel-2 cloudless en Transitous zijn enkel voor niet-commercieel gebruik.
 

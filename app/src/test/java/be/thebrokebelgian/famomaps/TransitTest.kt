@@ -59,7 +59,34 @@ class TransitTest {
         val full = Transit.planUrl(a, b, Instant.parse("2027-01-01T08:00:00Z"), true, TransitChoice(bike = true, coaches = true, slack = 5), "LATER|1")
         assertNull(full.queryParameter("transitModes")); assertEquals("BIKE", full.queryParameter("preTransitModes")); assertEquals("5", full.queryParameter("additionalTransferTime"))
         assertEquals("true", full.queryParameter("arriveBy")); assertEquals("LATER|1", full.queryParameter("pageCursor")); assertEquals("2027-01-01T08:00:00Z", full.queryParameter("time"))
+        assertEquals("2027-01-01T08:00:12Z", Transit.planUrl(a, b, Instant.parse("2027-01-01T08:00:12.123456Z"), false, TransitChoice(), null).queryParameter("time"))
     }
 
     @Test fun tijdsduur() { assertEquals("56 min", span(56)); assertEquals("1 u 04", span(64)) }
+
+    @Test fun nmbsStationEnTreinnummer() {
+        val t = Transit.page(file("reis.json")).list[0].rides.last()
+        assertEquals("1819", t.number); assertEquals("8893120", t.from.station); assertEquals("8821006", t.to.station)
+        assertNull("De Lijn heeft geen NMBS-nummer", Transit.page(file("reis.json")).list[0].rides.first().from.station)
+    }
+
+    @Test fun treinNaarRijselRijdtVastAanBinnenlandse() {
+        fun ic(n: Int, time: Long, sp: String) = """{"time":"$time","vehicle":"BE.NMBS.IC$n","vehicleinfo":{"number":"$n","type":"IC"},"platforminfo":{"name":"$sp","normal":"1"}}"""
+        val b = Perrons.read("""{"departures":{"departure":[${ic(718, 600, "7")},${ic(540, 900, "12")},${ic(2219, 900, "8")},${ic(5, 1200, "?")},${ic(6, 1200, "2")}]}}""")
+        fun find(n: String, t: Long) = b.find(n, Instant.ofEpochSecond(t))?.name
+        assertEquals("7", find("19728", 600)); assertNull("twee IC's tegelijk", find("19728", 900)); assertNull("tweede IC zonder spoor", find("19728", 1200))
+        assertNull(find("19728", 660)); assertNull("alleen de Rijselse nummers", find("999", 600)); assertEquals("12", find("540", 0))
+    }
+
+    @Test fun spoorUitVertrekbord() {
+        val b = Perrons.read("""{"departures":{"number":"3","departure":[
+            {"vehicle":"BE.NMBS.IC1819","vehicleinfo":{"shortname":"IC 1819","number":"1819"},"platform":"4","platforminfo":{"name":"4","normal":"1"}},
+            {"vehicle":"BE.NMBS.S532064","vehicleinfo":{"shortname":"S53 2064","number":"2064"},"platform":"11","platforminfo":{"name":"11","normal":"0"}},
+            {"vehicle":"BE.NMBS.IC740","platform":"?","platforminfo":{"name":"?","normal":"1"}}]}}""")
+        assertEquals(mapOf("1819" to Perron("4", false), "2064" to Perron("11", true)), b.numbers)
+        assertTrue(Perrons.read("""{"arrivals":{"arrival":[]}}""").numbers.isEmpty())
+        // Belgische tijd, ook als je toestel elders staat.
+        val u = Perrons.url("8893120", Instant.parse("2026-12-31T23:30:00Z"), true)
+        assertEquals("BE.NMBS.008893120", u.queryParameter("id")); assertEquals("010127", u.queryParameter("date")); assertEquals("0030", u.queryParameter("time")); assertEquals("arrival", u.queryParameter("arrdep"))
+    }
 }

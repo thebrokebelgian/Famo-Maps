@@ -142,7 +142,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             val before = cursor != null && cursor == asked.earlier
             plan = plan?.let { p ->
                 val all = (if (before) page.list + p.journeys else p.journeys + page.list).distinctBy { j -> j.start to j.rides.map { it.trip } }.sortedBy { if (p.arrive) it.end else it.start }
-                p.copy(busy = false, journeys = all, journey = if (cursor == null) 0 else all.indexOfFirst { j -> page.list.any { it === j } }.coerceAtLeast(0),
+                p.copy(busy = false, journeys = all, journey = if (cursor == null) (if (p.arrive) all.lastIndex.coerceAtLeast(0) else 0) else all.indexOfFirst { j -> page.list.any { it === j } }.coerceAtLeast(0),
                     earlier = if (cursor == null || before) page.earlier else p.earlier, later = if (cursor == null || !before) page.later else p.later,
                     error = if (all.isEmpty()) "Geen reis gevonden rond dit uur. Probeer een ander moment." else null)
             }
@@ -161,14 +161,19 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun pick(i: Int) { plan = plan?.copy(journey = i); drawPlan() }
     fun at(time: java.time.Instant?, arrive: Boolean) { plan?.let { change(it.copy(time = time, arrive = arrive && time != null)) } }
     fun prefer(c: TransitChoice) { if (c == choice) return; choice = c; store.transit = c; plan?.takeIf { it.travel == Travel.TRANSIT }?.let(::change) }
-    fun openJourney(j: Journey) { journey = j }
+    private val perrons = Perrons()
+    fun openJourney(j: Journey) {
+        journey = j
+        viewModelScope.launch { perrons.fill(j).let { full -> if (journey === j) swap(j, full) } }
+    }
+    private fun swap(old: Journey, new: Journey) { journey = new; plan = plan?.let { p -> p.copy(journeys = p.journeys.map { if (it === old) new else it }) } }
     fun closeJourney() { journey = null }
     /** Laatste vertragingen ophalen; lukt het niet, dan blijft staan wat we hadden. */
     suspend fun refreshJourney(): Boolean {
         val old = journey ?: return false
         return try {
-            val new = transit.refresh(old)
-            if (journey === old) { journey = new; plan = plan?.let { p -> p.copy(journeys = p.journeys.map { if (it === old) new else it }) } }
+            val new = perrons.fill(transit.refresh(old))
+            if (journey === old) swap(old, new)
             true
         } catch (_: IOException) { false } catch (_: org.json.JSONException) { false }
     }
@@ -186,7 +191,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
         }
     }
-    suspend fun departures(p: Place): List<Departure> = transit.departures(p.at)
+    suspend fun departures(p: Place): List<Departure> = perrons.fill(transit.departures(p.at))
 
     private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
 

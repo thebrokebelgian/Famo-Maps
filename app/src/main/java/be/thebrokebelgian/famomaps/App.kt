@@ -428,7 +428,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -456,6 +456,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("PDOK", "Luchtfoto's Nederland, CC BY 4.0", "https://www.pdok.nl"),
             Triple("IGN Géoplateforme", "Luchtfoto's Frankrijk", "https://geoservices.ign.fr"),
             Triple("Sentinel-2 cloudless", "EOX, bevat gewijzigde Copernicus Sentinel-gegevens 2020, CC BY-NC-SA 4.0", "https://s2maps.eu"),
+            Triple("iRail", "Sporen van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),
             Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),
             Triple("AndroidLiquidGlass", "Glaseffect door Kyant, Apache 2.0", "https://github.com/Kyant0/AndroidLiquidGlass")
