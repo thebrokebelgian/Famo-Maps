@@ -48,7 +48,11 @@ object MapStyle {
         roads(layers, ink, satellite, base == BaseMap.TOPO)
         RailMode.entries.forEach { rail(layers, it, dark || satellite, it == rail) }
         labels(layers, ink, base == BaseMap.TOPO)
+        // Stations boven straten en plekken, maar onder dorpen en steden: die moeten altijd leesbaar blijven.
+        val towns = layers.filter { it.getString("id") in listOf("plaats-klein", "plaats-groot", "land") }
+        layers.removeAll(towns)
         stations(layers, ink, rail != null)
+        layers += towns
         return JSONObject()
             .put("version", 8).put("name", "Famo Maps")
             .put("glyphs", "https://${Tiles.HOST}/font/{fontstack}/{range}.pbf")
@@ -209,9 +213,9 @@ object MapStyle {
     }
 
     private fun stations(out: MutableList<JSONObject>, ink: Ink, visible: Boolean) {
-        out += layer("spoor-station", "symbol", RAIL, "station", null, 8.0) {
-            layout("text-field" to arr("coalesce", arr("get", "nl"), arr("get", "naam")), "text-font" to arr("Noto Sans Bold"),
-                "text-size" to zoom(1.2, 8 to 10.5, 14 to 14.0), "symbol-sort-key" to arr("match", arr("get", "soort"), "station", 0, "halt", 1, 2), "text-max-width" to 8, "text-padding" to 6,
+        out += layer("spoor-station", "symbol", RAIL, "station", null, 9.5) {
+            layout("text-field" to arr("coalesce", arr("get", "nl"), arr("get", "naam")), "text-font" to arr("case", arr("==", arr("get", "soort"), "station"), arr("literal", arr("Noto Sans Bold")), arr("literal", arr("Noto Sans Regular"))),
+                "text-size" to zoom(1.2, 8 to 10.0, 14 to 13.0), "symbol-sort-key" to arr("match", arr("get", "soort"), "station", 0, "halt", 1, 2), "text-max-width" to 8, "text-padding" to 6,
                 "visibility" to if (visible) "visible" else "none")
             paint("text-color" to ink.strong, "text-halo-color" to ink.halo, "text-halo-width" to 1.8)
         }
