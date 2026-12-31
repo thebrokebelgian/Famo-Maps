@@ -20,6 +20,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,6 +54,7 @@ class Router(private val context: Context, private val tiles: Tiles) {
     private val segments = File(base, "segments4")
     private val profiles = File(base, "profiles2")
     private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
+    private val quick = net.newBuilder().callTimeout(25, TimeUnit.SECONDS).build()
     /** De rekenmotor gebruikt veel geheugen: één route tegelijk. */
     private val turn = Mutex()
 
@@ -113,16 +115,28 @@ class Router(private val context: Context, private val tiles: Tiles) {
         FormatJson(setup).format(track)
     }
 
-    private suspend fun online(stops: List<Point>, flavour: Flavour): String = runInterruptible(Dispatchers.IO) {
+    private suspend fun online(stops: List<Point>, flavour: Flavour): String {
         val url = "https://brouter.de/brouter".toHttpUrl().newBuilder()
             .addQueryParameter("lonlats", stops.joinToString("|") { "%.6f,%.6f".format(java.util.Locale.ROOT, it.lon, it.lat) })
             .addQueryParameter("profile", if (flavour == Flavour.BIKE_NODES) "trekking" else flavour.profile).addQueryParameter("alternativeidx", "0")
             .apply { if (flavour == Flavour.BIKE_NODES) addQueryParameter("profile:stick_to_cycleroutes", "1") }
             .addQueryParameter("format", "geojson").addQueryParameter("timode", "3").build()
-        val text = try { net.newCall(Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()).execute().use { r -> r.body!!.string().also { if (!r.isSuccessful && !it.contains("position")) throw IOException("HTTP ${r.code}") } } }
-        catch (_: IOException) { throw RouteError(if (Region.of(stops.first()) == null) "Zonder internet kan ik hier geen route berekenen." else "Geen internet. Download bij Instellingen de routes voor deze streek om ook offline te plannen.") }
-        if (!text.trimStart().startsWith("{")) throw explain(text)
-        text
+        val request = Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()
+        return try {
+            // Alles samen hoogstens 45 seconden.
+            withTimeoutOrNull(45_000) { Net.patient {
+                runInterruptible(Dispatchers.IO) {
+                    quick.newCall(request).execute().use { r ->
+                        val text = r.body!!.string()
+                        if (text.trimStart().startsWith("{")) text else if (Net.busy(r.code, text)) throw BusyError(text) else throw explain(text)
+                    }
+                }
+            } } ?: throw BusyError("Geen antwoord binnen 45 seconden")
+        } catch (e: RouteError) { throw e } catch (e: IOException) {
+            android.util.Log.w("FamoRoute", e.toString())
+            val tip = if (Region.of(stops.first()) == null) "" else " Met de offline routes voor deze streek heb je de server niet nodig."
+            throw RouteError(if (Net.offline(e)) "Je telefoon raakt nu niet op het internet.$tip" else "De routeserver heeft het te druk.${tip.ifEmpty { " Probeer het zo dadelijk opnieuw." }}")
+        }
     }
 
     private fun explain(message: String?): RouteError = RouteError(when {

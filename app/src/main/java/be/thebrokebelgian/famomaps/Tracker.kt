@@ -81,7 +81,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
                 val precision = if (zoom >= 11) 5 else if (zoom >= 8) 4 else 3
                 val list = feed.around(box, wide, precision, now)
                 if (on) { trains = list; area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
-            } catch (_: IOException) { if (!failed) say("Treinen volgen lukt niet zonder internet."); failed = true } catch (_: JSONException) { failed = true }
+            } catch (e: IOException) { if (!failed) say(if (Net.offline(e)) "Treinen volgen lukt niet zonder internet." else "De treinserver antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true } catch (_: JSONException) { failed = true }
         }
     }
 
@@ -128,7 +128,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         val now = Instant.now()
         val wanted = text.filter { it.isLetterOrDigit() }.uppercase()
         val own = timetable().coming(now).filter { wanted in it.line.replace(" ", "") || wanted in "GOVOLTA" }
-        return own + try { feed.find(text, now) } catch (e: IOException) { if (own.isEmpty()) throw RouteError("Treinen zoeken lukt niet zonder internet.") else emptyList() }
+        return own + try { feed.find(text, now) } catch (e: IOException) { if (own.isEmpty()) throw RouteError(if (Net.offline(e)) "Treinen zoeken lukt niet zonder internet." else "De treinserver antwoordt niet. Probeer het zo dadelijk opnieuw.") else emptyList() }
     }
     /** Wat je zonder zoeken te zien krijgt: European Sleeper als die onderweg is, en de volgende treinen van GoVolta. */
     suspend fun special(): Pair<List<Train>?, List<Train>> = coroutineScope {

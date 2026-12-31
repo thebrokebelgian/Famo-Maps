@@ -252,7 +252,7 @@ private fun Results(ui: Ui, onDone: () -> Unit) {
             }
         }
         val hint = when {
-            ui.searchError -> "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel."
+            ui.searchError != null -> ui.searchError
             ui.results?.isEmpty() == true && saved.isEmpty() -> "Niets gevonden."
             q.length < 2 && saved.isEmpty() -> "Typ een plaats, adres of station."
             else -> null

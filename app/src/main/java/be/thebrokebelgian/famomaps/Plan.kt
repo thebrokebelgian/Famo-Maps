@@ -157,12 +157,14 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         if (route != null) {
             if (route.climbs) Profile(route, Modifier.fillMaxWidth().height(56.dp))
             Ways(route)
+        }
+        if (plan.travel != Travel.TRANSIT && (route != null || plan.error != null)) {
             val here = plan.start
             if (!plan.offline && here != null) Region.of(here)?.takeIf { it !in ui.regions }?.let { region ->
                 val busy = ui.fetching
                 Row(Modifier.fillMaxWidth().field().clickable(enabled = busy == null) { ui.fetch(region) }.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Glyph.DOWN, 20.dp)
-                    Detail(if (busy != null) "Offline routes downloaden: ${(busy.second * 100).toInt()} %" else "Online berekend. Tik om routes voor deze streek offline te bewaren (${region.mb} MB).")
+                    Detail(if (busy != null) "Offline routes downloaden: ${(busy.second * 100).toInt()} %" else if (route == null) "Tik om de offline routes voor deze streek te bewaren (${region.mb} MB). Dan werkt plannen altijd." else "Online berekend. Tik om routes voor deze streek offline te bewaren (${region.mb} MB).")
                 }
             }
         }
@@ -171,7 +173,8 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
             if (plan.travel == Travel.TRANSIT) {
                 val overlay = LocalOverlay.current
                 FormButton("Bekijk reis", Modifier.weight(1f), primary = true, enabled = trip != null) { trip?.let { ui.openJourney(it); overlay.show { JourneyModal(ui, overlay::close) } } }
-            } else FormButton("Start", Modifier.weight(1f), primary = true, enabled = route != null) {
+            } else if (plan.error != null) FormButton("Opnieuw", Modifier.weight(1f), primary = true) { ui.retryPlan() }
+            else FormButton("Start", Modifier.weight(1f), primary = true, enabled = route != null) {
                 val needed = listOfNotNull(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
                     .filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (needed.isEmpty()) ui.startNavigation() else go.launch((needed + Manifest.permission.ACCESS_COARSE_LOCATION).toTypedArray())

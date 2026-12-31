@@ -104,4 +104,21 @@ class FamoTest {
             assertTrue(MapStyle.FIRST_LABEL in ids && MapStyle.NODES in ids)
         }
     }
+
+    @Test fun drukkeServerIsGeenInternetprobleem() {
+        assertTrue(Net.busy(400, "operation killed by thread-priority-watchdog after 0 seconds")); assertTrue(Net.busy(503, "")); assertTrue(Net.busy(429, ""))
+        assertFalse(Net.busy(400, "to-position not mapped in existing datafile"))
+        assertFalse(Net.offline(BusyError("x"))); assertFalse(Net.offline(java.net.SocketTimeoutException()))
+        assertTrue(Net.offline(java.io.IOException(java.net.UnknownHostException("brouter.de"))))
+    }
+
+    @Test fun geduldigOpnieuwProberen() = kotlinx.coroutines.runBlocking {
+        var n = 0
+        assertEquals("route", Net.patient(listOf(1, 1, 1)) { if (++n < 3) throw BusyError("druk"); "route" }); assertEquals(3, n)
+        n = 0
+        try { Net.patient(listOf(1, 1)) { n++; throw BusyError("druk") }; fail() } catch (_: BusyError) { }
+        assertEquals("nooit eindeloos", 3, n); n = 0
+        try { Net.patient(listOf(1, 1)) { n++; throw RouteError("geen weg") }; fail() } catch (_: RouteError) { }
+        assertEquals("een duidelijk antwoord herhalen we niet", 1, n)
+    }
 }

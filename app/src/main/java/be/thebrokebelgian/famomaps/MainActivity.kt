@@ -76,7 +76,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var selected by mutableStateOf<Place?>(null); private set
     var query by mutableStateOf(""); private set
     var results by mutableStateOf<List<Place>?>(null); private set
-    var searchError by mutableStateOf(false); private set
+    /** Waarom zoeken mislukte, of null. */
+    var searchError by mutableStateOf<String?>(null); private set
     var download by mutableStateOf<Tiles.Progress?>(null); private set
     var used by mutableStateOf(0L to 0L); private set
     val start = store.view
@@ -263,6 +264,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
                 say("${region.label}: routes werken nu ook offline.")
             } catch (e: IOException) { say(if (e is RouteError) e.message!! else "Downloaden onderbroken. Tik opnieuw om verder te gaan waar het gebleven was.") }
             finally { fetching = null; regions = router.installed(); plan?.let { p -> p.start?.let { a -> p.to?.let { b -> plan = p.copy(offline = router.offline(a, b.at)) } } } }
+            // Wie downloadde omdat de server niet meewerkte, wil nu gewoon zijn route.
+            plan?.takeIf { it.error != null && it.offline }?.let(::change)
         }
     }
     fun stopFetch() { fetchJob?.cancel() }
@@ -301,12 +304,12 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun type(text: String) {
         query = text
         searching?.cancel()
-        searchError = false
+        searchError = null
         if (text.trim().length < 2) { results = null; return }
         searching = viewModelScope.launch {
             delay(350)
             try { results = search.find(text.trim(), control.position() ?: control.centre(), rail) }
-            catch (_: IOException) { results = null; searchError = true }
+            catch (e: IOException) { results = null; searchError = if (Net.offline(e)) "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel." else "De zoekserver antwoordt niet. Probeer het zo dadelijk opnieuw." }
         }
     }
 

@@ -78,15 +78,16 @@ class Transit {
         .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", "30").addQueryParameter("language", "nl")
         .apply { if (time != null) addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()) }.build()))
 
-    private suspend fun get(url: HttpUrl): String = runInterruptible(Dispatchers.IO) {
-        try {
+    private suspend fun get(url: HttpUrl): String = try { Net.patient(listOf(800, 2500)) { fetch(url) } } catch (e: RouteError) { throw e } catch (e: IOException) {
+        throw RouteError(if (Net.offline(e)) "Voor openbaar vervoer heb je internet nodig." else "De reisplanner antwoordt niet. Probeer het straks opnieuw.")
+    }
+    private suspend fun fetch(url: HttpUrl): String = runInterruptible(Dispatchers.IO) {
             net.newCall(Request.Builder().url(url).header("User-Agent", Search.TRANSITOUS_AGENT).build()).execute().use { r ->
                 val text = r.body!!.string()
                 if (r.code == 404 || r.code == 400) throw RouteError("Voor deze plek vind ik geen openbaar vervoer.")
-                if (!r.isSuccessful) throw RouteError("De reisplanner antwoordt niet. Probeer het straks opnieuw.")
+                if (!r.isSuccessful) throw BusyError("HTTP ${r.code}")
                 text
             }
-        } catch (e: RouteError) { throw e } catch (_: IOException) { throw RouteError("Voor openbaar vervoer heb je internet nodig.") }
     }
 
     companion object {
