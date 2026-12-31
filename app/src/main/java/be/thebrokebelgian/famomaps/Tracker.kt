@@ -50,6 +50,9 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         refresh()
         val pick = chosen
         val v = volta
+        // Van ver verschuift een trein in een seconde geen pixel; met duizenden tegelijk tekenen we dan minder vaak.
+        if (control.zoom < 7 && drawnFor === trains && drawnPick == pick?.id && !control.chasing && ++skipped % 4 != 0) return
+        drawnFor = trains; drawnPick = pick?.id
         val dots = withContext(Dispatchers.Default) {
             val moving = if (!on) emptyList() else v?.running(now).orEmpty().let { own -> trains.filter { t -> own.none { it.line == t.line } } + own }.filter { it.id != pick?.id }.mapNotNull { t -> t.spot(now)?.let { t to it } }
             val all = if (pick == null) moving else moving.filter { (t, s) -> t.number != pick.number || t.line.startsWith("GV ") != pick.line.startsWith("GV ") || pick.spot(now)?.let { Geo.metres(it.at, s.at) > 6000 } ?: true }
@@ -66,20 +69,22 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         val view = control.view() ?: return
         val zoom = control.zoom
         if (zoom < 4.5) return
-        val wide = zoom < 7.3
+        // Pas als half Europa in beeld is, beperken we ons tot de internationale treinen.
+        val wide = zoom < 5.4
         val time = System.currentTimeMillis()
         val old = area
         val inside = old != null && view.south >= old.south && view.north <= old.north && view.west >= old.west && view.east <= old.east
         // Na een fout wachten we wat langer; tijdens het schuiven niet bij elke tik opnieuw vragen.
-        if (inside && wide == far && time - fetchedAt < 60_000 || time - triedAt < (if (failed) 20_000 else 3_000) || fetching?.isActive == true) return
+        if (inside && wide == far && time - fetchedAt < (if (zoom < 7) 120_000 else 60_000) || time - triedAt < (if (failed) 20_000 else 3_000) || fetching?.isActive == true) return
         triedAt = time
         val dy = (view.north - view.south) * .25; val dx = (view.east - view.west) * .25
         val box = Box(view.south - dy, view.west - dx, view.north + dy, view.east + dx)
         fetching = scope.launch {
             try {
-                val precision = if (zoom >= 11) 5 else if (zoom >= 8) 4 else 3
-                val list = feed.around(box, wide, precision, now)
-                if (on) { trains = list.map(::known); area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
+                val precision = if (zoom >= 11) 5 else if (zoom >= 8) 4 else if (zoom >= 6.5) 3 else 2
+                val list = feed.around(box, wide, precision, now, if (zoom < 7) 150 else 120)
+                val ready = late.toMap().let { l -> withContext(Dispatchers.Default) { list.map { t -> l[t.id]?.let(t::late) ?: t } } }
+                if (on) { trains = ready; area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
             } catch (e: IOException) { if (!failed) say(if (Net.offline(e)) "Treinen volgen lukt niet zonder internet." else "De treinserver antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true } catch (_: JSONException) { failed = true }
         }
     }
@@ -126,6 +131,9 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         chosen?.takeIf { it.company == "GoVolta" }?.let { old -> v.find(old.id)?.let { if (it !== old) { chosen = it; control.showTrain(it) } } }
     }
     private var livedAt = 0L
+    private var skipped = 0
+    private var drawnFor: List<Train>? = null
+    private var drawnPick: String? = null
     /** Hun ritnummer in de open data; opnieuw zoeken hoeft hoogstens om de tien minuten. */
     private val rides = HashMap<String, String>()
     private val missed = HashMap<String, Long>()

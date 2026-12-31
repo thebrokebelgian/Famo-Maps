@@ -59,6 +59,14 @@ class TrainTest {
         assertEquals("50.0000,4.0000", u.queryParameter("min")); assertEquals("51.0000,3.0000", u.queryParameter("max")); assertEquals("6", u.queryParameter("zoom"))
     }
 
+    @Test fun groveLijnVanVer() {
+        // Alle punten vallen samen: dan rijdt de trein recht van halte naar halte.
+        val t = TrainFeed.read("""[{"trips":[{"tripId":"a","displayName":"RB"}],"mode":"REGIONAL_RAIL","from":{"name":"A","lat":49.60,"lon":6.13},"to":{"name":"B","lat":49.62,"lon":6.13},
+            "departure":"2027-01-01T10:00:00Z","arrival":"2027-01-01T10:04:00Z","realTime":false,"polyline":"??"}]""", 2).single()
+        val s = t.spot(at("2027-01-01T10:02:00Z"))!!
+        assertEquals(49.61, s.at.lat, .001); assertEquals(0.0, s.bearing, 1.0); assertTrue(s.moving)
+    }
+
     @Test fun goVoltaIngebouwd() {
         val v = volta
         assertTrue("dinsdag rijdt niets", v.on(LocalDate.of(2027, 1, 5)).isEmpty()); assertEquals(4, v.on(LocalDate.of(2027, 1, 7)).size); assertTrue(v.on(LocalDate.of(2027, 1, 1)).isEmpty())

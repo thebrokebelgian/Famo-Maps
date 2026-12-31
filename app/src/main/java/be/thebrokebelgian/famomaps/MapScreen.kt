@@ -207,7 +207,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val under = PIN.takeIf { style.getLayer(it) != null }
         fun add(l: SymbolLayer) = if (under != null) style.addLayerBelow(l, under) else style.addLayer(l)
         add(SymbolLayer(TRAIN, TRAIN).withProperties(PropertyFactory.iconImage(Expression.get("beeld")), PropertyFactory.iconRotate(Expression.get("hoek")), PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(6, Expression.product(Expression.literal(.6f), Expression.get("maat"))), Expression.stop(11, Expression.get("maat")))),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(5, Expression.product(Expression.literal(.32f), Expression.get("maat"))), Expression.stop(8, Expression.product(Expression.literal(.7f), Expression.get("maat"))), Expression.stop(11, Expression.get("maat")))),
             PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
         add(SymbolLayer("$TRAIN-naam", TRAIN).withProperties(
             PropertyFactory.textField(Expression.format(Expression.formatEntry(Expression.get("naam")), Expression.formatEntry(" "), Expression.formatEntry(Expression.get("laat"), Expression.FormatOption.formatTextColor(if (night) 0xFFFF8A80.toInt() else 0xFFC62828.toInt())))),

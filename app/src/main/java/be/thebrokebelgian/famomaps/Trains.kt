@@ -11,6 +11,7 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -153,8 +154,8 @@ class TrainFeed {
     private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
 
     /** [far]: van ver enkel de internationale treinen, anders wordt het antwoord te groot. */
-    suspend fun around(box: Box, far: Boolean, precision: Int, now: Instant): List<Train> = read(get(areaUrl(box, far, precision, now)), precision)
-    suspend fun trip(id: String): Train = trip(get("$ROOT/trip".toHttpUrl().newBuilder().addQueryParameter("tripId", id).addQueryParameter("language", "nl").build()), id)
+    suspend fun around(box: Box, far: Boolean, precision: Int, now: Instant, seconds: Long = 120): List<Train> = get(areaUrl(box, far, precision, now, seconds)).let { withContext(Dispatchers.Default) { read(it, precision) } }
+    suspend fun trip(id: String): Train = get("$ROOT/trip".toHttpUrl().newBuilder().addQueryParameter("tripId", id).addQueryParameter("language", "nl").build()).let { withContext(Dispatchers.Default) { trip(it, id) } }
 
     /** Zoekt de rit van een GoVolta-trein op in de open data, aan een klein station waar weinig anders vertrekt. */
     suspend fun goVolta(t: Train): Train? {
@@ -172,8 +173,9 @@ class TrainFeed {
         if (wanted.isEmpty()) return emptyList()
         fun fits(t: Train) = t.line.filter { it.isLetterOrDigit() }.uppercase().let { it == wanted || it.contains(wanted) }
         val near = around(BENELUX, false, 3, now).filter(::fits)
-        val far = around(EUROPE, true, 3, now).filter { t -> fits(t) && near.none { it.id == t.id } }
-        return (near + far).mapNotNull { t -> t.spot(now)?.let { t to it } }.let(Train::unique).map { it.first }.sortedBy { it.line.length }
+        // Pas verder zoeken, in heel Frankrijk en Duitsland, als het dichtbij niets oplevert.
+        val more = if (near.isEmpty()) around(COUNTRIES, false, 2, now, 60).filter(::fits) else around(EUROPE, true, 3, now).filter { t -> fits(t) && near.none { it.id == t.id } }
+        return withContext(Dispatchers.Default) { (near + more).mapNotNull { t -> t.spot(now)?.let { t to it } }.let(Train::unique).map { it.first }.sortedBy { it.line.length } }
     }
     suspend fun sleepers(now: Instant): List<Train> = around(EUROPE, true, 3, now).filter { it.kind == TrainKind.NIGHT && it.line.startsWith("ES ") }
 
@@ -187,15 +189,17 @@ class TrainFeed {
     companion object {
         private const val ROOT = "https://api.transitous.org/api/v6"
         val BENELUX = Box(49.3, 2.3, 53.6, 7.4)
+        /** Frankrijk, Duitsland, Nederland, België en Luxemburg. */
+        val COUNTRIES = Box(42.3, -4.8, 55.1, 15.1)
         val EUROPE = Box(43.5, -2.0, 56.0, 17.5)
 
-        fun areaUrl(box: Box, far: Boolean, precision: Int, now: Instant): HttpUrl = "$ROOT/map/trips".toHttpUrl().newBuilder().apply {
+        fun areaUrl(box: Box, far: Boolean, precision: Int, now: Instant, seconds: Long = 120): HttpUrl = "$ROOT/map/trips".toHttpUrl().newBuilder().apply {
             fun pair(lat: Double, lon: Double) = "%.4f,%.4f".format(Locale.ROOT, lat, lon)
             val t = now.truncatedTo(ChronoUnit.SECONDS)
             // Van zoom 9 af stuurt de server ook alle bussen mee; met 8 krijgen we elke trein en verder enkel autocars.
             addQueryParameter("zoom", if (far) "6" else "8"); addQueryParameter("precision", "$precision")
             addQueryParameter("min", pair(box.south, box.east)); addQueryParameter("max", pair(box.north, box.west))
-            addQueryParameter("startTime", t.toString()); addQueryParameter("endTime", t.plusSeconds(120).toString()); addQueryParameter("language", "nl")
+            addQueryParameter("startTime", t.toString()); addQueryParameter("endTime", t.plusSeconds(seconds).toString()); addQueryParameter("language", "nl")
         }.build()
 
         /** Elk antwoord is een stuk tussen twee haltes; stukken van dezelfde rit horen samen. */
@@ -212,8 +216,9 @@ class TrainFeed {
                         stops += stop(from, before?.time("arrival"), s.time("departure"), before?.time("scheduledArrival"), s.time("scheduledDeparture"))
                         if (i == seg.lastIndex) stops += stop(to, s.time("arrival"), null, s.time("scheduledArrival"), null)
                     }
-                    val path = seg.flatMap { Transit.decode(it.getString("polyline"), precision) }
-                    if (path.size < 2) null
+                    // Van ver is de lijn zo grof dat een kort stuk soms maar één punt overhoudt: dan van halte naar halte.
+                    val path = seg.flatMap { Transit.decode(it.getString("polyline"), precision) }.takeIf { p -> p.distinct().size >= 2 } ?: stops.map { it.at }
+                    if (path.distinct().size < 2) null
                     else Train(id, first.getJSONArray("trips").getJSONObject(0).text("displayName") ?: "Trein", TrainKind.of(first.getString("mode"))!!, null, null, stops, path, seg.any { it.optBoolean("realTime") })
                 }
         }

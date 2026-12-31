@@ -11,6 +11,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -69,7 +70,7 @@ class Transit {
     private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
 
     suspend fun plan(from: Point, to: Point, time: Instant?, arrive: Boolean, choice: TransitChoice, cursor: String? = null): Journeys =
-        page(get(planUrl(from, to, time, arrive, choice, cursor)))
+        get(planUrl(from, to, time, arrive, choice, cursor)).let { withContext(Dispatchers.Default) { page(it) } }
 
     /** Dezelfde reis met de laatste vertragingen. */
     suspend fun refresh(j: Journey): Journey = journey(JSONObject(get("$ROOT/refresh-itinerary".toHttpUrl().newBuilder().addQueryParameter("itineraryId", j.id).addQueryParameter("language", "nl").build())))

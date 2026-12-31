@@ -39,7 +39,7 @@ fun TrainLegend() {
                     Box(Modifier.size(12.dp).clip(CircleShape).background(Color(0xFF000000 or k.color.toLong()))); Detail(k.label, MaterialTheme.colorScheme.onSurface) } }
             }
         }
-        Detail("Uitgezoomd zie je alleen internationale treinen.")
+        Detail("Treinen in België, Nederland, Luxemburg, Frankrijk, Duitsland en omstreken. Heel ver uitgezoomd zie je alleen internationale treinen.")
     }
 }
 
