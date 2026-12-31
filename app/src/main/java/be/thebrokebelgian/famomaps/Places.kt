@@ -110,6 +110,17 @@ class Store(context: Context) {
         get() = read("spoorsoort", RailMode.INFRA)
         set(v) = prefs.edit().putString("spoorsoort", v.name).apply()
 
+    /** Gekozen Vlaamse stem; null is de beste die er is. */
+    var voice: String?
+        get() = prefs.getString("stem", null)
+        set(v) = prefs.edit().putString("stem", v).apply()
+    var speak: Boolean
+        get() = prefs.getBoolean("spreken", true)
+        set(v) = prefs.edit().putBoolean("spreken", v).apply()
+    var travel: Travel
+        get() = read("vervoer", Travel.BIKE)
+        set(v) = prefs.edit().putString("vervoer", v.name).apply()
+
     /** Laatste beeld van de kaart: breedte, lengte en zoom. Eerste keer: heel België. */
     var view: Triple<Double, Double, Double>
         get() = prefs.getString("beeld", null)?.split(";")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) } ?: Triple(50.75, 4.45, 7.2)

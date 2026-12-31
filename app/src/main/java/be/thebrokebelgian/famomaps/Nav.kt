@@ -1,0 +1,153 @@
+package be.thebrokebelgian.famomaps
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Wat het scherm tijdens het navigeren toont. [at] is de positie op de route, of de echte positie als je ernaast zit. */
+data class NavState(val route: Route, val target: Place, val progress: Progress? = null, val at: Point? = null, val bearing: Float = 0f, val speed: Float = 0f, val accuracy: Float = 0f, val rerouting: Boolean = false)
+
+/** Gedeeld tussen het scherm en de dienst die blijft lopen als het scherm uit is. */
+object Nav {
+    var state by mutableStateOf<NavState?>(null)
+    var voice by mutableStateOf(true)
+    internal var router: Router? = null
+
+    fun start(context: Context, route: Route, target: Place, router: Router) {
+        this.router = router
+        state = NavState(route, target)
+        context.startForegroundService(Intent(context, NavService::class.java))
+    }
+    fun stop(context: Context) { state = null; context.stopService(Intent(context, NavService::class.java)) }
+}
+
+class NavService : Service(), LocationListener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var guide: Guide? = null
+    private var speaker: Speaker? = null
+    private val prefs by lazy { Store(this) }
+    private var lock: PowerManager.WakeLock? = null
+    private var rerouting: Job? = null
+    private var lastReroute = 0L
+    private var shown = ""
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val state = Nav.state
+        if (intent?.action == STOP || state == null) { Nav.state = null; stopSelf(); return START_NOT_STICKY }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Navigatie", NotificationManager.IMPORTANCE_LOW).apply { description = "De volgende afslag tijdens het navigeren" })
+        val note = notification("Route naar ${state.target.name}", "Wachten op gps")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) else startForeground(ID, note)
+        guide = Guide(state.route)
+        if (speaker == null) speaker = Speaker(this, prefs.voice)
+        if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "famomaps:navigatie").apply { acquire(12 * 3600_000L) }
+        listen()
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun listen() {
+        val manager = getSystemService(LocationManager::class.java)
+        manager.removeUpdates(this)
+        val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { manager.allProviders.contains(it) && manager.isProviderEnabled(it) }
+        try { if (provider != null) manager.requestLocationUpdates(provider, 1000L, 0f, this, Looper.getMainLooper()) else speaker?.say("Zet je locatie aan om te navigeren.") }
+        catch (_: SecurityException) { Nav.state = null; stopSelf() }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        val state = Nav.state ?: return
+        val g = guide ?: return
+        val here = Point(location.latitude, location.longitude)
+        // Een heel onnauwkeurige meting vertelt niet aan welke kant van het kruispunt je staat.
+        if (location.hasAccuracy() && location.accuracy > 100) return
+        val speed = if (location.hasSpeed()) location.speed else 0f
+        val step = g.update(here, if (location.hasAccuracy()) location.accuracy else 20f, speed, SystemClock.elapsedRealtime())
+        val p = step.progress
+        val on = p.onRoute
+        Nav.state = state.copy(progress = p, at = if (on) g.route.pointAt(p.along) else here,
+            bearing = if (on) g.route.bearingAt(p.along).toFloat() else if (location.hasBearing()) location.bearing else state.bearing, speed = speed, accuracy = location.accuracy)
+        step.say?.let { if (Nav.voice) speaker?.say(it) }
+        tell(p)
+        if (step.lost) reroute(here, state, if (location.hasBearing() && speed > 1) location.bearing.toInt() else null)
+        if (p.arrived) scope.launch { delay(45_000); if (Nav.state?.progress?.arrived == true) { Nav.state = null; stopSelf() } }
+    }
+
+    private fun reroute(from: Point, state: NavState, heading: Int?) {
+        val now = SystemClock.elapsedRealtime()
+        if (rerouting?.isActive == true || now - lastReroute < 12_000) return
+        val router = Nav.router ?: return
+        lastReroute = now
+        rerouting = scope.launch {
+            Nav.state = Nav.state?.copy(rerouting = true)
+            try {
+                val route = router.route(from, state.target.at, state.route.flavour, heading)
+                val s = Nav.state ?: return@launch
+                guide = Guide(route)
+                Nav.state = s.copy(route = route, progress = null, rerouting = false)
+                if (Nav.voice) speaker?.say("Nieuwe route.")
+                // Straatnamen mogen iets later komen: de eerste afslag gaat voor.
+                val named = router.named(route)
+                if (Nav.state?.route === route) { Nav.state = Nav.state?.copy(route = named); guide = Guide(named).also { fresh -> Nav.state?.at?.let { fresh.quiet(it) } } }
+            } catch (_: IOException) { Nav.state = Nav.state?.copy(rerouting = false) }
+        }
+    }
+
+    private fun tell(p: Progress) {
+        val title = if (p.arrived) "Je bent er" else if (!p.onRoute) "Ga naar de route" else "${distance(p.toNext)}: ${p.next.text().replaceFirstChar { it.lowercase() }}"
+        val text = "Nog ${distance(p.left)}, ${minutes(p.seconds)}"
+        if (title + text == shown) return
+        shown = title + text
+        getSystemService(NotificationManager::class.java).notify(ID, notification(title, text))
+    }
+
+    private fun notification(title: String, text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, NavService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_nav).setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true)
+            .setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION).setVisibility(Notification.VISIBILITY_PUBLIC).setColor(0xFF006C35.toInt())
+            .addAction(Notification.Action.Builder(null, "Stoppen", stop).build()).build()
+    }
+
+    override fun onProviderDisabled(provider: String) { speaker?.say("Je locatie staat uit.") }
+    override fun onProviderEnabled(provider: String) = Unit
+    @Deprecated("Nodig voor Android 9 en ouder") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
+    override fun onDestroy() {
+        getSystemService(LocationManager::class.java).removeUpdates(this)
+        scope.cancel(); speaker?.close(); lock?.takeIf { it.isHeld }?.release()
+        Nav.state = null
+        super.onDestroy()
+    }
+
+    private companion object { const val STOP = "stop"; const val CHANNEL = "navigatie"; const val ID = 1 }
+}
+
+fun minutes(seconds: Int): String = (seconds + 30).div(60).coerceAtLeast(1).let { if (it < 60) "$it min" else "${it / 60} u ${"%02d".format(it % 60)}" }

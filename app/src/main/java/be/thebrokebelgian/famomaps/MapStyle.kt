@@ -6,16 +6,19 @@ import org.json.JSONObject
 enum class BaseMap(val label: String) { PLAIN("Gewoon"), TOPO("Topografisch"), SATELLITE("Satelliet") }
 enum class RailMode(val label: String) { INFRA("Infrastructuur"), SPEED("Snelheid"), POWER("Elektrificatie"), SIGNALS("Seinen") }
 
-/** Kleuren van de kaart, naar het huidige palet van Google Maps: grijsblauwe wegen, turkoois water, muntgroene parken. */
+/**
+ * Kleuren van de kaart. Licht volgt OSM Bright, de open stijl van MapTiler: warm wit, gele hoofdwegen, oranje snelwegen.
+ * MapTiler heeft geen open donkere stijl die buiten leesbaar is; donker is daarom afgeleid uit dezelfde tinten.
+ */
 private class Ink(
     val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String, val stream: String,
-    val building: String, val wall: String, val casing: String, val minor: String, val mid: String, val big: String, val motorway: String,
+    val building: String, val wall: String, val casing: String, val edge: String, val minor: String, val mid: String, val big: String, val motorway: String,
     val path: String, val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
 )
-private val night = Ink("#212B36", "#263140", "#17392F", "#15352B", "#1E3532", "#0B2E42", "#2F7596", "#2B3745", "#354253", "#1A222D",
-    "#3A4858", "#4A5B6E", "#5D7389", "#7390AE", "#7F958B", "#4FB57C", "#8794A2", "#C3CDD7", "#F1F3F4", "#1A222D", "#7CC0DA", "#B5A583")
-private val day = Ink("#F8F7F7", "#F1F2F5", "#D3F8E2", "#C4F0D6", "#E6F8ED", "#90DAEE", "#6CC9E3", "#E8E9ED", "#D7DAE0", "#C2CDD8",
-    "#DDE4EB", "#C6D2DD", "#A9BCCF", "#8AA4BF", "#8FA39A", "#1E8E5A", "#98A3AE", "#4B5763", "#1E2226", "#FFFFFF", "#1C6E86", "#A08A66")
+private val night = Ink("#23262A", "#292C30", "#27392C", "#24352A", "#2A3529", "#17304A", "#3A6E9E", "#2F3236", "#3C4045", "#17191C", "#3E3222",
+    "#444950", "#645B45", "#7C6B45", "#A67C42", "#94877A", "#A98BD6", "#8B8F94", "#D2CDC5", "#F5F2EC", "#1A1C1F", "#8DBBE8", "#B59C7C")
+private val day = Ink("#F8F4F0", "#F1ECE7", "#D8E8C8", "#D3E3C3", "#E3EDD6", "#BFD9F2", "#A0C8F0", "#F2EAE2", "#DFDBD7", "#CFCDCA", "#E9AC77",
+    "#FFFFFF", "#FFEEAA", "#FFEEAA", "#FFCC88", "#B9A48F", "#8A63B8", "#BBBBBB", "#665544", "#333333", "#FFFFFF", "#4A86C4", "#B08D66")
 
 /**
  * De volledige stijl als MapLibre-JSON. Alle bronnen wijzen naar [Tiles.HOST], zodat offline en online dezelfde kaart geven.
@@ -25,6 +28,8 @@ object MapStyle {
     val FONTS = listOf("Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic")
     /** Hoogtelijnen komen van de app zelf en gaan vlak onder deze laag. */
     const val ABOVE_CONTOURS = "gebouw"
+    /** Eerste laag met tekst: routes gaan daaronder, zodat straatnamen leesbaar blijven. */
+    const val FIRST_LABEL = "beeknaam"
     const val RAIL_PREFIX = "spoor-"
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
@@ -34,6 +39,11 @@ object MapStyle {
 
     fun groundColor(dark: Boolean) = (if (dark) night else day).ground
     fun contourColor(dark: Boolean) = (if (dark) night else day).contour
+    /** Routelijn: het groen van de app, met een rand die ze loshoudt van de kaart. */
+    fun routeColor(dark: Boolean) = if (dark) "#4CC884" else "#006C35"
+    fun routeEdge(dark: Boolean) = if (dark) "#0C2416" else "#FFFFFF"
+    fun otherRoute(dark: Boolean) = if (dark) "#6F8F7D" else "#8DB39C"
+    fun doneRoute(dark: Boolean) = if (dark) "#5D6367" else "#A7ADA9"
     fun textColor(dark: Boolean) = (if (dark) night else day).text
     fun haloColor(dark: Boolean) = (if (dark) night else day).halo
 
@@ -96,8 +106,8 @@ object MapStyle {
         fill("groen", "landuse", ink.park, any("class", "cemetery", "pitch", "playground", "stadium", "zoo"), 11.0)
         fill("bos", "landcover", ink.wood, any("class", "wood"))
         if (topo) out += layer("schaduw", "hillshade", Layer.HEIGHT.id, null) {
-            paint("hillshade-exaggeration" to .42, "hillshade-shadow-color" to if (dark) "#0A0F15" else "#6B7C8C",
-                "hillshade-highlight-color" to if (dark) "#5A6E84" else "#FFFFFF", "hillshade-accent-color" to if (dark) "#121A24" else "#A3B1BF")
+            paint("hillshade-exaggeration" to .42, "hillshade-shadow-color" to if (dark) "#0B0C0E" else "#8A7B6A",
+                "hillshade-highlight-color" to if (dark) "#6A6F76" else "#FFFFFF", "hillshade-accent-color" to if (dark) "#141619" else "#B8AA98")
         }
         fill("water", "water", ink.water, arr("!=", arr("get", "brunnel"), "tunnel"))
         // Rivieren hebben al een vlak; hun middellijn krijgt dezelfde kleur en valt zo weg. Beken moeten wel opvallen.
@@ -123,7 +133,7 @@ object MapStyle {
             val extra = r.width.map { it.first to it.second + if (it.first < 12) .8 else 1.6 }.toTypedArray()
             out += layer("${r.id}-rand", "line", Layer.BASE.id, "transportation", any("class", r.classes), r.min) {
                 layout("line-cap" to "round", "line-join" to "round")
-                paint("line-color" to ink.casing, "line-width" to zoom(1.4, *extra))
+                paint("line-color" to if (r.id in listOf("dienst", "straat")) ink.casing else ink.edge, "line-width" to zoom(1.4, *extra))
             }
         }
         // Paden: fietspaden vol, voetpaden gestippeld.
@@ -156,7 +166,7 @@ object MapStyle {
     }
 
     private fun rail(out: MutableList<JSONObject>, mode: RailMode, dark: Boolean, visible: Boolean) {
-        val halo = if (dark) "#1A222D" else "#FFFFFF"
+        val halo = if (dark) "#1A1C1F" else "#FFFFFF"
         val yard = if (dark) "#C9B27A" else "#4A4A4A"
         val kind = arr("get", "soort")
         val old = arr("==", kind, "oud")

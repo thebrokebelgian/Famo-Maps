@@ -1,0 +1,153 @@
+package be.thebrokebelgian.famomaps
+
+import android.app.ActivityManager
+import android.content.Context
+import btools.router.FormatJson
+import btools.router.OsmNodeNamed
+import btools.router.RoutingContext
+import btools.router.RoutingEngine
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.floor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** Routegegevens per vak van vijf op vijf graden, zoals BRouter ze aanbiedt. */
+enum class Region(val west: Int, val south: Int, val label: String, val detail: String, val mb: Int) {
+    FLANDERS(0, 50, "Vlaanderen, Brussel, West-Nederland", "Ook Henegouwen en Rijsel", 80),
+    LIMBURG(5, 50, "Limburg, Luik, Oost-Nederland", "Ook Keulen, Ruhrgebied en Hamburg", 183),
+    ARDENNES(5, 45, "Zuid-Ardennen, Luxemburg", "Ook Elzas, Straatsburg en Stuttgart", 255),
+    PARIS(0, 45, "Noord- en Midden-Frankrijk", "Van Parijs tot Lyon", 129),
+    BRITTANY(-5, 45, "Bretagne en Loire", "Van Brest tot Bordeaux", 65),
+    BERLIN(10, 50, "Oost-Duitsland", "Berlijn, Leipzig en Dresden", 126),
+    BAVARIA(10, 45, "Beieren", "Ook Tirol en Zuid-Tirol", 200),
+    PROVENCE(5, 40, "Provence en Côte d'Azur", "Ook Corsica", 70),
+    LANGUEDOC(0, 40, "Zuid-Frankrijk", "Van Toulouse tot Montpellier", 121),
+    BASQUE(-5, 40, "Baskenland en Landes", "Ook Noord-Spanje", 92);
+
+    val file: String get() = (if (west < 0) "W${-west}" else "E$west") + "_N$south.rd5"
+
+    companion object {
+        /** Het vak waarin een punt ligt, of null als we dat niet aanbieden. */
+        fun of(p: Point): Region? = entries.firstOrNull { it.west == floor(p.lon / 5).toInt() * 5 && it.south == floor(p.lat / 5).toInt() * 5 }
+    }
+}
+
+/** Een melding die we zo aan de gebruiker mogen tonen. */
+class RouteError(message: String) : IOException(message)
+
+class Router(private val context: Context, private val tiles: Tiles) {
+    private val base = File(context.filesDir, "brouter")
+    private val segments = File(base, "segments4")
+    private val profiles = File(base, "profiles2")
+    private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
+    /** De rekenmotor gebruikt veel geheugen: één route tegelijk. */
+    private val turn = Mutex()
+
+    fun installed(): Set<Region> = Region.entries.filter { File(segments, it.file).exists() }.toSet()
+    fun offline(vararg p: Point): Boolean = installed().let { have -> p.all { Region.of(it) in have } }
+
+    /** Berekent op het toestel als de gegevens er zijn, anders online. [heading] vermijdt meteen omkeren bij een nieuwe route onderweg. */
+    suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null): Route = turn.withLock {
+        if (Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
+        val json = if (offline(from, to)) try { local(from, to, flavour, heading) } catch (e: RouteError) {
+            // De weg kan door een vak lopen dat niet gedownload is; online lukt het dan misschien wel.
+            try { online(from, to, flavour) } catch (_: IOException) { throw e }
+        } else online(from, to, flavour)
+        withContext(Dispatchers.Default) { try { Route.parse(json, flavour) } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
+    }
+
+    /** Voegt straatnamen toe. De tegels die daarvoor nodig zijn, blijven meteen bewaard voor onderweg. */
+    suspend fun named(route: Route): Route = withContext(Dispatchers.IO) { route.named(StreetNames { tiles.load(Layer.BASE, it) }.of(route)) }
+
+    private suspend fun local(from: Point, to: Point, flavour: Flavour, heading: Int?): String = runInterruptible(Dispatchers.Default) {
+        unpack()
+        val setup = RoutingContext().apply {
+            localFunction = File(profiles, "${flavour.profile}.brf").path
+            memoryclass = (context.getSystemService(ActivityManager::class.java).memoryClass / 2).coerceIn(64, 256)
+            turnInstructionMode = 3
+            if (heading != null) { startDirection = heading; forceUseStartDirection = true }
+        }
+        fun node(label: String, p: Point) = OsmNodeNamed().apply { name = label; ilon = Math.round((p.lon + 180) * 1e6).toInt(); ilat = Math.round((p.lat + 90) * 1e6).toInt() }
+        // De motor past deze lijst zelf aan: ze moet dus wijzigbaar zijn.
+        val engine = RoutingEngine(null, null, segments, mutableListOf(node("from", from), node("to", to)), setup)
+        engine.quite = true
+        try { engine.doRun(60_000) } catch (e: OutOfMemoryError) { throw RouteError("Deze route is te lang om op je toestel te berekenen.") }
+        // Bij een fout geeft de motor een lege route terug, geen null.
+        engine.errorMessage?.let { android.util.Log.w("FamoRoute", it); throw explain(it) }
+        val track = engine.foundTrack?.takeIf { it.distance > 0 } ?: throw explain(null)
+        FormatJson(setup).format(track)
+    }
+
+    private suspend fun online(from: Point, to: Point, flavour: Flavour): String = runInterruptible(Dispatchers.IO) {
+        val url = "https://brouter.de/brouter".toHttpUrl().newBuilder()
+            .addQueryParameter("lonlats", listOf(from, to).joinToString("|") { "%.6f,%.6f".format(java.util.Locale.ROOT, it.lon, it.lat) })
+            .addQueryParameter("profile", flavour.profile).addQueryParameter("alternativeidx", "0")
+            .addQueryParameter("format", "geojson").addQueryParameter("timode", "3").build()
+        val text = try { net.newCall(Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()).execute().use { r -> r.body!!.string().also { if (!r.isSuccessful && !it.contains("position")) throw IOException("HTTP ${r.code}") } } }
+        catch (_: IOException) { throw RouteError(if (Region.of(from) == null) "Zonder internet kan ik hier geen route berekenen." else "Geen internet. Download bij Instellingen de routes voor deze streek om ook offline te plannen.") }
+        if (!text.trimStart().startsWith("{")) throw explain(text)
+        text
+    }
+
+    private fun explain(message: String?): RouteError = RouteError(when {
+        message == null -> "Geen route gevonden."
+        "not mapped" in message -> "Bij ${if ("from" in message) "het vertrekpunt" else "de bestemming"} ligt geen weg die je kan nemen."
+        "not found" in message -> "Voor een deel van deze route ontbreken de offline gegevens."
+        "timeout" in message -> "Deze route is te lang om op je toestel te berekenen."
+        else -> "Geen route gevonden tussen deze twee punten."
+    })
+
+    /** Zet de profielen klaar; bij een nieuwe versie van de app opnieuw. */
+    private fun unpack() {
+        val stamp = File(profiles, "versie")
+        if (stamp.exists() && stamp.readText() == "${BuildConfig.VERSION_CODE}") return
+        profiles.mkdirs()
+        context.assets.list("brouter")!!.forEach { n -> context.assets.open("brouter/$n").use { i -> File(profiles, n).outputStream().use { i.copyTo(it) } } }
+        stamp.writeText("${BuildConfig.VERSION_CODE}")
+    }
+
+    /** Downloadt een streek en meldt de voortgang van 0 tot 1. Gaat na een onderbreking verder waar het gebleven was. */
+    fun download(region: Region): Flow<Float> = flow {
+        segments.mkdirs()
+        val done = File(segments, region.file); val part = File(segments, region.file + ".deel")
+        val have = part.length()
+        val request = Request.Builder().url("https://brouter.de/brouter/segments4/${region.file}").header("User-Agent", Tiles.AGENT).apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+        net.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) { if (r.code == 416) part.delete(); throw IOException("HTTP ${r.code}") }
+            val resume = r.code == 206
+            val total = r.body!!.contentLength() + if (resume) have else 0
+            if (total > 0 && segments.usableSpace < total - (if (resume) have else 0) + 50_000_000) throw RouteError("Er is niet genoeg vrije ruimte.")
+            var got = if (resume) have else 0L
+            var told = -1
+            java.io.FileOutputStream(part, resume).use { out ->
+                val buffer = ByteArray(128 * 1024)
+                val input = r.body!!.byteStream()
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n); got += n
+                    val step = if (total > 0) (got * 200 / total).toInt() else 0
+                    if (step != told) { told = step; emit(step / 200f) }
+                }
+            }
+            if (total > 0 && got < total) throw IOException("Onvolledig")
+        }
+        if (!part.renameTo(done)) throw IOException("Opslaan mislukt")
+    }.flowOn(Dispatchers.IO)
+
+    fun remove(region: Region) { File(segments, region.file).delete(); File(segments, region.file + ".deel").delete() }
+}

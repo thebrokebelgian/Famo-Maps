@@ -1,31 +1,34 @@
 # Famo Maps
 
-Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en kaartkleuren naar Google Maps.
+Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en de kaartkleuren van MapTilers open stijl OSM Bright.
 
-## Wat er nu in zit (0.1)
+## Wat er nu in zit (0.2)
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëf en hoogtelijnen) en satelliet.
+- **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
+- **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Spoorweglaag** bovenop elke kaart: infrastructuur, snelheid, elektrificatie en seinen, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. Zit volledig in de app en werkt dus altijd offline.
 - **Zoeken** naar plaatsen, adressen en haltes. Met de spoorlaag aan ook op spoorafkorting, zoals `FGSP`.
-- **Eigen positie** volgen, met of zonder meedraaiende kaart.
-- **Bewaarde plekken.**
-- **Offline**: wat je bekeek blijft bewaard, en je kan een gebied vooraf downloaden.
+- **Bewaarde plekken** en je eigen positie volgen.
+- **Offline**: wat je bekeek blijft bewaard, en je kan kaartgebieden en routegegevens vooraf downloaden.
 
 ## Nog te bouwen
-1. Fiets- en wandelroutes met gesproken navigatie, ook offline (BRouter)
-2. Openbaar vervoer in België, Nederland, Duitsland en Frankrijk (Transitous)
-3. Treinen volgen: berekende positie uit dienstregeling en vertraging
+1. Openbaar vervoer in België, Nederland, Duitsland en Frankrijk (Transitous)
+2. Treinen volgen: berekende positie uit dienstregeling en vertraging
 
 ## Code
 - `MapStyle.kt` de volledige kaartstijl als MapLibre-JSON, `MapScreen.kt` de kaart en de brug naar Compose.
 - `Tiles.kt` haalt, bewaart en downloadt tegels. De kaart vraagt alles aan `famo.tegels`; `Tiles` beslist of het van het toestel of van internet komt.
 - `Contours.kt` tekent hoogtelijnen op het toestel uit hoogtetegels.
+- `Route.kt` leest een route van BRouter, `Guide.kt` volgt ze en beslist wat er gezegd wordt (zonder Android, dus volledig getest), `Names.kt` haalt straatnamen uit de kaarttegels.
+- `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
+- `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
 - `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap.
 
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
 ## Bronnen
-OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
+OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
 
 Sentinel-2 cloudless en Transitous zijn enkel voor niet-commercieel gebruik.
 

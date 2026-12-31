@@ -54,6 +54,8 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     var zoom by mutableDoubleStateOf(0.0); private set
     var follow by mutableStateOf(Follow.OFF); private set
     var onTap: (Place?) -> Unit = {}
+    /** Vinger vasthouden tijdens het plannen kiest de bestemming. */
+    var onHold: ((Place?) -> Unit)? = null
     private var map: MapLibreMap? = null
     private var shown: Triple<Boolean, BaseMap, RailMode?>? = null
     private var marked: Point? = null
@@ -72,7 +74,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             if (source != null) contourTiles?.takeMissing()?.forEach { source.invalidateTile(it.z, it.x, it.y) }
         }
         m.addOnMapClickListener { tap(it); true }
-        m.addOnMapLongClickListener { onTap(Place("Gekozen plek", coordinates(it), it.point())); true }
+        m.addOnMapLongClickListener { (onHold ?: onTap)(Place("Gekozen plek", coordinates(it), it.point())); true }
         zoom = start.zoom
         shown?.let { val s = it; shown = null; show(s.first, s.second, s.third) }
     }
@@ -92,8 +94,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
         m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
             if (base == BaseMap.TOPO) contours(s, dark)
+            routes(s)
             pin(s)
-            if (located) locate(s)
+            if (guiding) guiding = false else if (located) locate(s)
         }
     }
 
@@ -168,9 +171,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     @SuppressLint("MissingPermission")
     private fun locate(style: Style) {
         val component = map?.locationComponent ?: return
-        val options = LocationComponentOptions.builder(context)
-            .foregroundTintColor(0xFF1A73E8.toInt()).backgroundTintColor(0xFFFFFFFF.toInt()).bearingTintColor(0xFF1A73E8.toInt())
-            .accuracyColor(0xFF1A73E8.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
+        val options = look()
         component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(options).useDefaultLocationEngine(true).build())
         component.isLocationComponentEnabled = true
         component.renderMode = RenderMode.COMPASS
@@ -191,8 +192,109 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }, 1200)
     }
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    // Route en navigatie
+    private class Shown(val chosen: Route, val others: List<Route>, val done: Double)
+    private var routes: Shown? = null
+    private var guiding = false
+    var centred by mutableStateOf(true); private set
+
+    fun showRoutes(chosen: Route?, others: List<Route> = emptyList(), done: Double = 0.0) {
+        routes = chosen?.let { Shown(it, others, done) }
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::routes)
+    }
+    private fun routes(style: Style) {
+        val shown = routes
+        val features = ArrayList<Feature>()
+        fun line(points: List<Point>, kind: String) {
+            if (points.size >= 2) features += Feature.fromGeometry(LineString.fromLngLats(points.map { org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat) })).apply { addStringProperty("soort", kind) }
+        }
+        if (shown != null) {
+            shown.others.forEach { line(it.points, "ander") }
+            val r = shown.chosen
+            if (shown.done > 1) {
+                val here = r.pointAt(shown.done)
+                val i = r.along.indexOfFirst { it > shown.done }.let { if (it < 0) r.points.size else it }
+                line(r.points.subList(0, i) + here, "gedaan")
+                line(listOf(here) + r.points.subList(i, r.points.size), "route")
+            } else line(r.points, "route")
+        }
+        val all = FeatureCollection.fromFeatures(features)
+        val source = style.getSourceAs<GeoJsonSource>(ROUTE)
+        if (source != null) { source.setGeoJson(all); return }
+        style.addSource(GeoJsonSource(ROUTE, all))
+        fun width(edge: Float) = PropertyFactory.lineWidth(Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(),
+            Expression.stop(8, 3f + edge), Expression.stop(14, 5.5f + edge), Expression.stop(18, 14f + edge * 1.6f)))
+        fun layer(kind: String, color: String) {
+            fun make(id: String, tint: String, edge: Float) = LineLayer(id, ROUTE).withFilter(Expression.eq(Expression.get("soort"), Expression.literal(kind)))
+                .withProperties(PropertyFactory.lineColor(tint), width(edge), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND))
+            style.addLayerBelow(make("$ROUTE-$kind-rand", MapStyle.routeEdge(night), 3.5f), MapStyle.FIRST_LABEL)
+            style.addLayerBelow(make("$ROUTE-$kind", color, 0f), MapStyle.FIRST_LABEL)
+        }
+        layer("ander", MapStyle.otherRoute(night)); layer("gedaan", MapStyle.doneRoute(night)); layer("route", MapStyle.routeColor(night))
+    }
+    private val night: Boolean get() = shown?.let { it.first || it.second == BaseMap.SATELLITE } ?: false
+
+    /** Hele route in beeld, naast de panelen. Marges in pixels. */
+    fun fit(box: Box, left: Int, top: Int, right: Int, bottom: Int) {
+        stopFollowing()
+        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(box.north, box.east, box.south, box.west), left, top, right, bottom), 800)
+    }
+
+    /** Beeld tijdens het navigeren: rijrichting boven, je positie in het onderste deel van het scherm. */
+    @SuppressLint("MissingPermission")
+    fun guide(state: NavState, density: Float) {
+        val m = map ?: return
+        val style = m.style?.takeIf { it.isFullyLoaded } ?: return
+        val at = state.at ?: return
+        val component = m.locationComponent
+        val foot = state.route.flavour.travel == Travel.FOOT
+        if (!guiding || !component.isLocationComponentActivated) {
+            guiding = true; located = true; follow = Follow.OFF
+            component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(arrow()).useDefaultLocationEngine(false).build())
+            component.locationEngine = null
+            component.isLocationComponentEnabled = true
+            component.renderMode = RenderMode.GPS
+            component.addOnCameraTrackingChangedListener(tracking)
+            feed(component, state)
+            recentre(foot, density)
+        } else feed(component, state)
+    }
+    private fun feed(component: org.maplibre.android.location.LocationComponent, state: NavState) {
+        val at = state.at ?: return
+        component.forceLocationUpdate(android.location.Location("route").apply {
+            latitude = at.lat; longitude = at.lon; bearing = state.bearing; speed = state.speed; accuracy = state.accuracy; time = System.currentTimeMillis()
+        })
+    }
+    fun recentre(foot: Boolean, density: Float) {
+        val component = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
+        centred = true
+        component.setCameraMode(CameraMode.TRACKING_GPS, 700, if (foot) 16.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
+        lower(foot, density, 4)
+    }
+    /** Zet je positie lager op het scherm, zodat je vooral ziet wat komt. Tijdens een overgang negeert MapLibre dit; daarom enkele keren. */
+    private fun lower(foot: Boolean, density: Float, tries: Int) {
+        if (!guiding || !centred || tries == 0) return
+        handler.postDelayed({
+            if (guiding && centred) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.paddingWhileTracking(doubleArrayOf(0.0, (if (foot) 60 else 260) * density.toDouble(), 0.0, 0.0), 400)
+            lower(foot, density, tries - 1)
+        }, 1000)
+    }
+    fun stopGuiding() {
+        if (!guiding) return
+        guiding = false; centred = true
+        val m = map ?: return
+        m.locationComponent.takeIf { it.isLocationComponentActivated }?.let { it.cameraMode = CameraMode.NONE; it.paddingWhileTracking(DoubleArray(4), 0) }
+        m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(m.cameraPosition.target).zoom(15.0).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()), 600)
+    }
+    /** Duidelijke pijl in rijrichting. Geen tint: die zou het hele beeldje in één kleur vullen. */
+    private fun arrow() = LocationComponentOptions.builder(context).gpsDrawable(R.drawable.puck).accuracyAlpha(0f).trackingGesturesManagement(true).build()
+    private fun look() = LocationComponentOptions.builder(context)
+        .foregroundTintColor(0xFF1A73E8.toInt()).backgroundTintColor(0xFFFFFFFF.toInt()).bearingTintColor(0xFF1A73E8.toInt())
+        .accuracyColor(0xFF1A73E8.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
+
     private val tracking = object : OnCameraTrackingChangedListener {
-        override fun onCameraTrackingDismissed() { follow = Follow.OFF }
+        override fun onCameraTrackingDismissed() { follow = Follow.OFF; centred = false }
         override fun onCameraTrackingChanged(mode: Int) = Unit
     }
     @SuppressLint("MissingPermission")
@@ -201,6 +303,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     companion object {
         private const val CONTOURS = "hoogtelijnen"
         private const val PIN = "gekozen"
+        private const val ROUTE = "route"
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

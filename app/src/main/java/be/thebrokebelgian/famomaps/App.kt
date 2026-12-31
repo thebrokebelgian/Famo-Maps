@@ -55,6 +55,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.components.LiquidBottomTab
 import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import com.kyant.backdrop.catalog.components.LiquidButton
 import java.util.Locale
 import kotlin.math.abs
 import org.maplibre.android.camera.CameraPosition
@@ -91,17 +92,27 @@ fun FamoApp(ui: Ui) {
             }
             CompositionLocalProvider(LocalBackdrop provides content) {
                 if (ui.tab == Tab.MAP) StatusShade()
-                if (ui.tab == Tab.MAP) MapChrome(ui, searching) { searching = it }
+                val nav = Nav.state
+                val plan = ui.plan
+                val travelling = ui.tab == Tab.MAP && (nav != null || plan != null)
+                // De dienst kan ook vanuit de melding gestopt worden.
+                LaunchedEffect(nav == null) { if (nav == null) { ui.control.stopGuiding(); if (ui.plan == null) ui.control.showRoutes(null) } }
+                if (ui.tab == Tab.MAP) when {
+                    nav != null -> NavChrome(ui, nav)
+                    plan != null && !searching -> PlanChrome(ui, plan) { ui.type(""); searching = true }
+                    else -> MapChrome(ui, searching) { searching = it; if (!it) ui.field = null }
+                }
                 Column(Modifier.align(Alignment.BottomCenter)) {
-                    SnackbarHost(ui.snackbar, Modifier.padding(horizontal = 6.dp))
-                    if (!searching) Tabs(ui, content)
+                    SnackbarHost(ui.snackbar, Modifier.padding(horizontal = 6.dp).then(if (travelling) Modifier.navigationBarsPadding() else Modifier))
+                    if (!searching && !travelling) Tabs(ui, content)
                 }
                 overlay.content?.invoke()
             }
         }
         BackHandler(ui.tab != Tab.MAP) { ui.tab = Tab.MAP }
         BackHandler(ui.tab == Tab.MAP && ui.selected != null) { ui.select(null) }
-        BackHandler(searching) { focus.clearFocus(); searching = false }
+        BackHandler(ui.tab == Tab.MAP && ui.plan != null) { ui.closePlan() }
+        BackHandler(searching) { focus.clearFocus(); searching = false; ui.field = null }
         BackHandler(overlay.content != null) { overlay.close() }
     }
 }
@@ -119,14 +130,17 @@ private fun Tabs(ui: Ui, backdrop: com.kyant.backdrop.Backdrop) {
     val scheme = MaterialTheme.colorScheme
     val current = rememberUpdatedState(ui.tab)
     val selected = remember { { current.value.ordinal } }
-    LiquidBottomTabs(selected, { ui.tab = Tab.entries[it] }, backdrop, Tab.entries.size, !isDark, scheme.primary,
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
-        Tab.entries.forEach { t ->
-            LiquidBottomTab(onClick = { ui.tab = t }) {
-                Icon(t.glyph, tint = scheme.onSurface)
-                Text(t.label, fontSize = 11.sp, color = scheme.onSurface, maxLines = 1, softWrap = false)
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        LiquidBottomTabs(selected, { ui.tab = Tab.entries[it] }, backdrop, Tab.entries.size, !isDark, scheme.primary, Modifier.weight(1f)) {
+            Tab.entries.forEach { t ->
+                LiquidBottomTab(onClick = { ui.tab = t }) {
+                    Icon(t.glyph, tint = scheme.onSurface)
+                    Text(t.label, fontSize = 11.sp, color = scheme.onSurface, maxLines = 1, softWrap = false)
+                }
             }
         }
+        LiquidButton(onClick = { ui.tab = Tab.MAP; ui.planTo(ui.selected) }, backdrop = backdrop, surfaceColor = Famo.Green.copy(alpha = .88f),
+            modifier = Modifier.size(56.dp).semantics { contentDescription = "Route plannen" }) { Icon(Glyph.ROUTE, 24.dp, Color.White, 2f) }
     }
 }
 
@@ -194,7 +208,7 @@ private fun SearchBar(ui: Ui, searching: Boolean, onSearching: (Boolean) -> Unit
         else BasicTextField(ui.query, ui::type, Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = "Zoek een plaats of adres" },
             singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions { ui.results?.firstOrNull()?.let { ui.open(it); focus.clearFocus(); onSearching(false) } },
+            keyboardActions = KeyboardActions { ui.results?.firstOrNull()?.let { ui.chosen(it); focus.clearFocus(); onSearching(false) } },
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (ui.query.isEmpty()) Text("Waar naartoe?", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
@@ -215,8 +229,11 @@ private fun Results(ui: Ui, onDone: () -> Unit) {
     val found = ui.results.orEmpty().filter { r -> saved.none { it.name == r.name && Geo.metres(it.at, r.at) < 50 } }
     val here = remember(ui.results) { ui.control.position() ?: ui.control.centre() }
     Column(Modifier.fillMaxWidth().imePadding().clip(shape).glass(26.dp, Material.MODAL).glassEdge(26.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        if (ui.field == PlanField.FROM && q.isEmpty()) TileRow(MaterialTheme.colorScheme.primary.copy(alpha = .18f), { Icon(Glyph.LOCATE) }, { ui.setField(null); focus.clearFocus(); onDone() }) {
+            Text(HERE, style = MaterialTheme.typography.titleMedium)
+        }
         (saved + found).forEach { p ->
-            TileRow(MaterialTheme.colorScheme.primary.copy(alpha = .18f), { Icon(if (p.id != 0L) Glyph.STAR else Glyph.PIN) }, { ui.open(p); focus.clearFocus(); onDone() },
+            TileRow(MaterialTheme.colorScheme.primary.copy(alpha = .18f), { Icon(if (p.id != 0L) Glyph.STAR else Glyph.PIN) }, { ui.chosen(p); focus.clearFocus(); onDone() },
                 trailing = { if (here != null) Detail(distance(Geo.metres(here, p.at))) }) {
                 Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (p.detail.isNotEmpty()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -257,7 +274,10 @@ private fun PlaceCard(ui: Ui, p: Place) {
             }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.select(null) }.semantics { contentDescription = "Sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
         }
-        FormButton(if (saved) "Niet meer bewaren" else "Bewaren", Modifier.fillMaxWidth(), primary = !saved) { ui.toggleSaved(p) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FormButton(if (saved) "Vergeten" else "Bewaren", Modifier.weight(1f)) { ui.toggleSaved(p) }
+            FormButton("Route", Modifier.weight(1f), primary = true) { ui.planTo(p) }
+        }
     }
 }
 
@@ -298,18 +318,18 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
             val w = size.width; val h = size.height
             fun curve(vararg p: Float) = Path().apply { moveTo(p[0] * w, p[1] * h); cubicTo(p[2] * w, p[3] * h, p[4] * w, p[5] * h, p[6] * w, p[7] * h) }
             val photo = base == BaseMap.SATELLITE
-            drawRect(if (photo) Color(0xFF3E5B34) else if (dark) Color(0xFF263140) else Color(0xFFF3F4F6))
-            drawCircle(if (photo) Color(0xFF2B4526) else if (dark) Color(0xFF17392F) else Color(0xFFC4F0D6), h * .62f, Offset(w * .12f, h * .1f))
+            drawRect(if (photo) Color(0xFF3E5B34) else if (dark) Color(0xFF292C30) else Color(0xFFF8F4F0))
+            drawCircle(if (photo) Color(0xFF2B4526) else if (dark) Color(0xFF27392C) else Color(0xFFD8E8C8), h * .62f, Offset(w * .12f, h * .1f))
             if (photo) {
                 drawRect(Color(0xFF7A7A4A), Offset(w * .58f, h * .05f), androidx.compose.ui.geometry.Size(w * .5f, h * .36f))
                 drawRect(Color(0xFF5D7440), Offset(w * .5f, h * .62f), androidx.compose.ui.geometry.Size(w * .3f, h * .5f))
             }
-            drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF12506E) else Color(0xFF90DAEE), style = Stroke(h * .16f))
+            drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF1F4A70) else Color(0xFFBFD9F2), style = Stroke(h * .16f))
             if (base == BaseMap.TOPO) {
-                val c = if (dark) Color(0xFFB5A583) else Color(0xFF8A7350)
+                val c = if (dark) Color(0xFFB59C7C) else Color(0xFF8A7350)
                 for (i in 1..5) drawCircle(c.copy(alpha = .7f), h * (.14f + i * .15f), Offset(w * .66f, h * .34f), style = Stroke(1.dp.toPx()))
             } else {
-                val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFF7390AE) else Color(0xFFA3B8CE)
+                val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFFA67C42) else Color(0xFFFFCC88)
                 drawPath(curve(.2f, -.1f, .35f, .4f, .5f, .5f, 1.1f, .22f), road, style = Stroke(3.dp.toPx()))
                 drawPath(curve(.78f, -.1f, .7f, .4f, .86f, .6f, .72f, 1.1f), road, style = Stroke(2.dp.toPx()))
             }
@@ -379,7 +399,12 @@ private fun Settings(ui: Ui) {
                 ui.choose(when (it) { "Donker" -> ThemeChoice.DARK; "Licht" -> ThemeChoice.LIGHT; else -> ThemeChoice.SYSTEM })
             }
         }
-        SectionTitle("Offline", if (ui.used.first > 0) size(ui.used.first) else "")
+        SectionTitle("Stem")
+        VoiceCard(ui)
+        SectionTitle("Offline routes")
+        Detail("Met deze gegevens berekent je telefoon fiets- en wandelroutes zelf, ook zonder internet. Zonder download gebeurt dat online.")
+        RegionsCard(ui)
+        SectionTitle("Offline kaart", if (ui.used.first > 0) size(ui.used.first) else "")
         GlassCard {
             val box = remember(ui.tab) { ui.control.view() }
             val count = box?.let(Tiles::tiles) ?: 0
@@ -402,7 +427,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous, en met de spoorlaag aan ook je zoektekst naar OpenRailwayMap.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous, en met de spoorlaag aan ook je zoektekst naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -421,6 +446,8 @@ private fun SourcesModal(onClose: () -> Unit) {
         listOf(
             Triple("OpenStreetMap", "Kaartgegevens, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
             Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
+            Triple("MapTiler en OSM Bright", "Kleuren van de kaart, CC BY 4.0", "https://github.com/openmaptiles/osm-bright-gl-style"),
+            Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),
             Triple("OpenRailwayMap", "Kleuren van de spoorlaag en zoeken naar spoorpunten", "https://openrailwaymap.app"),
             Triple("Terrain Tiles", "Hoogtegegevens: Mapzen, SRTM, EU-DEM en andere", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"),
             Triple("Digitaal Vlaanderen", "Luchtfoto's Vlaanderen en Brussel", "https://www.vlaanderen.be/digitaal-vlaanderen"),

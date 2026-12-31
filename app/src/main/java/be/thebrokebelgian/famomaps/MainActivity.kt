@@ -21,6 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     private val ui by viewModels<Ui>()
@@ -75,6 +77,90 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var download by mutableStateOf<Tiles.Progress?>(null); private set
     var used by mutableStateOf(0L to 0L); private set
     val start = store.view
+
+    // Route plannen
+    val router = Router(app, tiles)
+    var plan by mutableStateOf<Plan?>(null); private set
+    /** Welk veld van de planner een zoekresultaat krijgt; null is gewoon zoeken. */
+    var field by mutableStateOf<PlanField?>(null)
+    var regions by mutableStateOf(router.installed()); private set
+    var fetching by mutableStateOf<Pair<Region, Float>?>(null); private set
+    private var planning: Job? = null
+    private var fetchJob: Job? = null
+
+    fun planTo(to: Place?) { select(null); change(Plan(null, to, store.travel)) }
+    /** Een zoekresultaat gaat naar de planner als die erom vroeg, anders naar de kaart. */
+    fun chosen(p: Place) { if (field != null) setField(p) else open(p) }
+    fun setField(p: Place?) {
+        val now = plan ?: return
+        change(if (field == PlanField.FROM) now.copy(from = p) else now.copy(to = p))
+        field = null
+    }
+    fun swap() { plan?.let { p -> change(p.copy(from = p.to, to = p.from ?: Place(HERE, "", control.position() ?: return say("Je positie is nog niet gekend.")))) } }
+    fun travel(t: Travel) { store.travel = t; plan?.let { change(it.copy(travel = t)) } }
+    fun flavour(f: Flavour) { plan?.let { plan = it.copy(chosen = f); drawPlan() } }
+    fun closePlan() { planning?.cancel(); plan = null; field = null; control.onHold = null; control.showRoutes(null); control.mark(null) }
+    fun retryPlan() { plan?.let(::change) }
+
+    private fun change(next: Plan) {
+        planning?.cancel()
+        control.onHold = { p -> plan?.let { change(it.copy(to = p)) } }
+        val fresh = next.copy(routes = emptyMap(), error = null, busy = next.to != null, chosen = Flavour.of(next.travel).first())
+        plan = fresh
+        control.showRoutes(null)
+        control.mark(fresh.to?.at)
+        val to = fresh.to ?: return
+        planning = viewModelScope.launch {
+            val from = fresh.from?.at ?: Locator.now(getApplication(), control.position())
+            if (from == null) { plan = plan?.copy(busy = false, error = "Ik ken je positie niet. Zet je locatie aan of kies een vertrekpunt."); return@launch }
+            plan = plan?.copy(start = from, offline = router.offline(from, to.at))
+            var problem: String? = null
+            for (f in Flavour.of(fresh.travel)) {
+                try {
+                    val route = router.route(from, to.at, f)
+                    // Dezelfde weg onder een andere naam helpt niemand.
+                    if (plan!!.routes.values.none { abs(it.length - route.length) < 15 && it.points.size == route.points.size }) {
+                        plan = plan?.let { it.copy(routes = it.routes + (f to route), chosen = if (it.routes.isEmpty()) f else it.chosen) }
+                        drawPlan()
+                    }
+                } catch (e: IOException) { problem = e.message; if (plan?.routes?.isEmpty() != false) break }
+            }
+            plan = plan?.copy(busy = false, error = problem.takeIf { plan?.routes?.isEmpty() == true })
+        }
+    }
+    private fun drawPlan() { plan?.let { p -> control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
+
+    fun startNavigation() {
+        val p = plan ?: return
+        val route = p.routes[p.chosen] ?: return
+        val to = p.to ?: return
+        viewModelScope.launch {
+            // Straatnamen ophalen mag de start hoogstens even ophouden.
+            val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
+            Nav.voice = store.speak
+            closePlan()
+            control.mark(to.at)
+            Nav.start(getApplication(), named, to, router)
+        }
+    }
+    fun stopNavigation() { Nav.stop(getApplication()); control.showRoutes(null); control.mark(null); control.stopGuiding() }
+    fun speak(on: Boolean) { Nav.voice = on; store.speak = on }
+    var voice by mutableStateOf(store.voice); private set
+    fun chooseVoice(name: String) { voice = name; store.voice = name }
+
+    fun fetch(region: Region) {
+        if (fetchJob?.isActive == true) return
+        fetchJob = viewModelScope.launch {
+            try {
+                fetching = region to 0f
+                router.download(region).collect { fetching = region to it }
+                say("${region.label}: routes werken nu ook offline.")
+            } catch (e: IOException) { say(if (e is RouteError) e.message!! else "Downloaden onderbroken. Tik opnieuw om verder te gaan waar het gebleven was.") }
+            finally { fetching = null; regions = router.installed(); plan?.let { p -> p.start?.let { a -> p.to?.let { b -> plan = p.copy(offline = router.offline(a, b.at)) } } } }
+        }
+    }
+    fun stopFetch() { fetchJob?.cancel() }
+    fun drop(region: Region) { router.remove(region); regions = router.installed() }
 
     private var searching: Job? = null
     private var downloading: Job? = null

@@ -42,6 +42,12 @@ object Geo {
         return listOf(west, north - size, west + size, north).joinToString(",") { "%.4f".format(java.util.Locale.ROOT, it) }
     }
 
+    /** Richting van a naar b, 0 = noord, met de klok mee. */
+    fun bearing(a: Point, b: Point): Double {
+        val x = (b.lon - a.lon) * cos(Math.toRadians((a.lat + b.lat) / 2))
+        return (Math.toDegrees(atan2(x, b.lat - a.lat)) + 360) % 360
+    }
+
     fun metres(a: Point, b: Point): Double {
         val p = Math.toRadians(b.lat - a.lat)
         val l = Math.toRadians(b.lon - a.lon)
