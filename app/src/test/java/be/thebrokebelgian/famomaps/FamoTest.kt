@@ -94,4 +94,14 @@ class FamoTest {
         val places = listOf(Place("Thuis; \"test\"", "", Point(51.0, 3.7), 12), Place("Werk", "Adres", Point(50.0, 4.0), 13))
         assertEquals(places, Store.decode(Store.encode(places)))
     }
+
+    @Test fun eigenLagenBotsenNietMetDeStijl() {
+        for (dark in listOf(true, false)) for (base in BaseMap.entries) {
+            val o = org.json.JSONObject(MapStyle.json(dark, base, RailMode.INFRA, true))
+            val ids = o.getJSONArray("layers").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
+            assertEquals("dubbele naam in de stijl", ids.size, ids.toSet().size)
+            assertEquals(emptyList<String>(), MapControl.OWN.filter { it in ids || it in o.getJSONObject("sources").keys().asSequence() })
+            assertTrue(MapStyle.FIRST_LABEL in ids && MapStyle.NODES in ids)
+        }
+    }
 }

@@ -34,6 +34,11 @@ object MapStyle {
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
     private const val RAIL = "spoor"
+    const val NODE_PREFIX = "knoop"
+    /** De nummers van de fietsknooppunten; hierop kan je tikken. */
+    const val NODES = "knoop-nummer"
+    private fun nodeColor(dark: Boolean) = if (dark) "#4FC3C7" else "#00787E"
+    private fun nodeFill(dark: Boolean) = if (dark) "#0E4A4D" else "#FFFFFF"
     /** Lagen waarop je kan tikken, belangrijkste eerst. */
     val TAPPABLE = listOf("spoor-station", "poi", "plaats-klein", "plaats-groot", "top")
 
@@ -49,13 +54,17 @@ object MapStyle {
 
     private fun url(id: String, ext: String = "") = "https://${Tiles.HOST}/$id/{z}/{x}/{y}$ext"
 
-    fun json(dark: Boolean, base: BaseMap, rail: RailMode?): String {
+    fun json(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean = false): String {
         val satellite = base == BaseMap.SATELLITE
         val ink = if (dark || satellite) night else day
         val layers = ArrayList<JSONObject>()
         layers += layer("grond", "background", null, null) { paint("background-color" to ink.ground) }
         if (satellite) photo(layers) else land(layers, ink, base == BaseMap.TOPO, dark)
         roads(layers, ink, satellite, base == BaseMap.TOPO)
+        layers += layer("$NODE_PREFIX-lijn", "line", NODE_PREFIX, "traject", null, 8.0) {
+            layout("visibility" to if (nodes) "visible" else "none", "line-cap" to "round", "line-join" to "round")
+            paint("line-color" to nodeColor(dark || satellite), "line-width" to zoom(1.4, 8 to .7, 11 to 1.6, 14 to 3.4, 17 to 6.0), "line-opacity" to .75)
+        }
         RailMode.entries.forEach { rail(layers, it, dark || satellite, it == rail) }
         labels(layers, ink, base == BaseMap.TOPO)
         // Stations boven straten en plekken, maar onder dorpen en steden: die moeten altijd leesbaar blijven.
@@ -63,6 +72,14 @@ object MapStyle {
         layers.removeAll(towns)
         stations(layers, ink, rail != null)
         layers += towns
+        layers += layer("$NODE_PREFIX-punt", "circle", NODE_PREFIX, "knoop", null, 10.3) {
+            layout("visibility" to if (nodes) "visible" else "none")
+            paint("circle-color" to nodeFill(dark || satellite), "circle-radius" to zoom(1.2, 10 to 6.5, 13 to 10.5, 16 to 13.0), "circle-stroke-color" to nodeColor(dark || satellite), "circle-stroke-width" to zoom(1.0, 10 to 1.6, 14 to 2.6))
+        }
+        layers += layer(NODES, "symbol", NODE_PREFIX, "knoop", null, 10.3) {
+            layout("visibility" to if (nodes) "visible" else "none", "text-field" to arr("get", "nr"), "text-font" to arr("Noto Sans Bold"), "text-size" to zoom(1.2, 10 to 7.5, 13 to 11.0, 16 to 14.0), "text-allow-overlap" to true, "text-ignore-placement" to true)
+            paint("text-color" to if (dark || satellite) "#FFFFFF" else "#17322F")
+        }
         return JSONObject()
             .put("version", 8).put("name", "Famo Maps")
             .put("glyphs", "https://${Tiles.HOST}/font/{fontstack}/{range}.pbf")
@@ -79,6 +96,7 @@ object MapStyle {
         fun raster(l: Layer, min: Int) = put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(url(l.id)))
             .put("tileSize", 256).put("minzoom", min).put("maxzoom", l.maxZoom))
         vector(Layer.BASE, 0)
+        put(NODE_PREFIX, JSONObject().put("type", "vector").put("url", "pmtiles://asset://knopen.pmtiles"))
         put(RAIL, JSONObject().put("type", "vector").put("url", "pmtiles://asset://spoor.pmtiles"))
         put(Layer.HEIGHT.id, JSONObject().put("type", "raster-dem").put("encoding", "terrarium").put("tiles", JSONArray().put(url(Layer.HEIGHT.id)))
             .put("tileSize", 256).put("minzoom", 5).put("maxzoom", 12))

@@ -37,11 +37,24 @@ class Guide(val route: Route) {
             !near -> if (!joined && spoken.add("start")) "Ga naar de route." else null
             else -> speech(p, speed)
         }
-        return Step(p, say, lost)
+        return Step(p, listOfNotNull(say, if (near && !arrived) node() else null).joinToString(" ").ifEmpty { null }, lost)
     }
 
+    /** Meldt een knooppunt vlak voor je er bent, met het nummer dat je daarna volgt. */
+    private fun node(): String? {
+        val i = route.nodes.indexOfLast { it.at - NODE <= along }
+        if (i < 0 || i <= announced) return null
+        // Wie er midden in de route bij komt, hoort niet eerst alle vorige knooppunten.
+        val fresh = along - route.nodes[i].at < 60
+        announced = i
+        if (!fresh) return null
+        val next = route.nodes.getOrNull(i + 1)
+        return "Knooppunt ${route.nodes[i].number}. " + if (next != null) "Volg ${next.number}." else "Dat is je laatste knooppunt."
+    }
+    private var announced = -1
+
     /** Neemt een positie over zonder iets te zeggen: voor dezelfde route die intussen straatnamen kreeg. */
-    fun quiet(at: Point) { along = locate(at).first; joined = true; spoken += "na ${progress(0.0, true).next.index}" }
+    fun quiet(at: Point) { along = locate(at).first; joined = true; spoken += "na ${progress(0.0, true).next.index}"; announced = route.nodes.indexOfLast { it.at - NODE <= along } }
 
     private fun progress(offset: Double, near: Boolean): Progress {
         val i = route.turns.indexOfFirst { it.at > along + PASSED || it.side == Side.ARRIVE }
@@ -119,6 +132,7 @@ class Guide(val route: Route) {
         private const val PASSED = 4.0
         private const val ARRIVAL = 20.0
         private const val JUMP = .03
+        private const val NODE = 35.0
 
         /** Afstand zoals je ze zegt: "40 meter", "250 meter", "1,3 kilometer". */
         fun metres(m: Double): String = when {

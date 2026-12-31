@@ -18,10 +18,10 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** [changed]: de trein staat vandaag op een ander spoor dan gewoonlijk. */
-data class Perron(val name: String, val changed: Boolean)
+data class Perron(val name: String, val changed: Boolean, /** Seconden. */ val delay: Int = 0, val cancelled: Boolean = false)
 
 /** Sporen op treinnummer, en van IC's ook op geplande tijd (seconden). */
-class Board(val numbers: Map<String, Perron>, private val times: Map<Long, List<Perron>>) {
+class Board(val numbers: Map<String, Perron>, private val times: Map<Long, List<Perron>>, /** GoVolta-treinen, ook zonder gekend spoor. */ val goVolta: Map<String, Perron> = emptyMap()) {
     /**
      * Treinen van en naar Rijsel heten in de dienstregeling IC 197xx, maar rijden vast aan een binnenlandse IC en staan bij iRail onder dat nummer.
      * Alleen als er op die minuut precies één IC is, weten we zeker welke. Anders liever geen spoor dan een fout spoor.
@@ -45,6 +45,16 @@ class Perrons {
     })
 
     suspend fun fill(list: List<Departure>): List<Departure> = list.map { if (it.ride == Ride.TRAIN && it.number != null) it.copy(halt = fill(it.halt, it.number, false)) else it }
+
+    /** Wat iRail weet over een GoVolta-trein in de Belgische stations: per halte het spoor en de vertraging. */
+    suspend fun goVolta(t: Train): Map<String, Perron> {
+        val out = HashMap<String, Perron>()
+        for (s in t.stops) {
+            val station = GOVOLTA_STOPS[s.name] ?: continue
+            board(station, s.plannedDeparture ?: continue, false).goVolta[t.number]?.let { out[s.name] = it }
+        }
+        return out
+    }
 
     private suspend fun fill(h: Halt, number: String, arriving: Boolean): Halt {
         if (h.track != null || h.station == null) return h
@@ -73,6 +83,7 @@ class Perrons {
 
     companion object {
         private const val AGENT = "FamoMaps/${BuildConfig.VERSION_NAME} (Android; open source)"
+        private val GOVOLTA_STOPS = mapOf("Antwerpen-Centraal" to "8821006", "Gent-Sint-Pieters" to "8892007")
         private val brussels = ZoneId.of("Europe/Brussels")
 
         fun url(station: String, time: Instant, arriving: Boolean): HttpUrl = time.atZone(brussels).let { t ->
@@ -88,15 +99,19 @@ class Perrons {
             val list = o.optJSONObject("departures")?.optJSONArray("departure") ?: o.optJSONObject("arrivals")?.optJSONArray("arrival") ?: return NONE
             val numbers = HashMap<String, Perron>()
             val times = HashMap<Long, MutableList<Perron>>()
+            val volta = HashMap<String, Perron>()
             (0 until list.length()).map(list::getJSONObject).forEach { d ->
                 val vehicle = d.optJSONObject("vehicleinfo")
                 val info = d.optJSONObject("platforminfo")
                 // Een IC zonder spoor telt mee, zodat find() niet ten onrechte denkt dat er maar één is.
-                val perron = Perron((info?.optString("name")?.ifBlank { null } ?: d.optString("platform")).ifBlank { "?" }, info?.optString("normal") == "0")
-                Regex("\\d+$").find(vehicle?.optString("number")?.ifBlank { null } ?: d.optString("vehicle"))?.value?.let { if (perron.name != "?") numbers[it] = perron }
+                val perron = Perron((info?.optString("name")?.ifBlank { null } ?: d.optString("platform")).ifBlank { "?" }, info?.optString("normal") == "0", d.optString("delay").toIntOrNull() ?: 0, d.optString("canceled").let { it.isNotEmpty() && it != "0" })
+                // GoVolta apart houden: GV 80 en IC 80 zijn twee verschillende treinen.
+                val own = Regex("\\bGV ?(\\d+)$").find(vehicle?.optString("shortname")?.ifBlank { null } ?: d.optString("vehicle"))
+                if (own != null) volta[own.groupValues[1]] = perron
+                else Regex("\\d+$").find(vehicle?.optString("number")?.ifBlank { null } ?: d.optString("vehicle"))?.value?.let { if (perron.name != "?") numbers[it] = perron }
                 if (vehicle?.optString("type") == "IC") times.getOrPut(d.optLong("time")) { ArrayList() } += perron
             }
-            return Board(numbers, times.filterValues { v -> v.none { it.name == "?" } })
+            return Board(numbers, times.filterValues { v -> v.none { it.name == "?" } }, volta)
         }
     }
 }

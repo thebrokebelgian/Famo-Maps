@@ -58,7 +58,8 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     /** Vinger vasthouden tijdens het plannen kiest de bestemming. */
     var onHold: ((Place?) -> Unit)? = null
     private var map: MapLibreMap? = null
-    private var shown: Triple<Boolean, BaseMap, RailMode?>? = null
+    private data class Look(val dark: Boolean, val base: BaseMap, val rail: RailMode?, val nodes: Boolean)
+    private var shown: Look? = null
     private var marked: Point? = null
     private var located = false
     private var contourTiles: ContourTiles? = null
@@ -74,28 +75,31 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             val source = m.style?.takeIf { it.isFullyLoaded }?.getSourceAs<CustomGeometrySource>(CONTOURS)
             if (source != null) contourTiles?.takeMissing()?.forEach { source.invalidateTile(it.z, it.x, it.y) }
         }
+        m.addOnCameraMoveStartedListener { if (it == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) chasing = false }
         m.addOnMapClickListener { tap(it); true }
         m.addOnMapLongClickListener { (onHold ?: onTap)(Place("Gekozen plek", coordinates(it), it.point())); true }
         zoom = start.zoom
-        shown?.let { val s = it; shown = null; show(s.first, s.second, s.third) }
+        shown?.let { val s = it; shown = null; show(s.dark, s.base, s.rail, s.nodes) }
     }
     fun detach() { map = null; located = false }
 
     /** Past de kaart aan. Enkel de spoorlaag wisselen hoeft de stijl niet te herladen. */
-    fun show(dark: Boolean, base: BaseMap, rail: RailMode?) {
+    fun show(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean) {
         val before = shown
-        shown = Triple(dark, base, rail)
+        shown = Look(dark, base, rail, nodes)
         val m = map ?: return
         val style = m.style
-        if (before != null && before.first == dark && before.second == base && style != null && style.isFullyLoaded) {
+        if (before != null && before.dark == dark && before.base == base && style != null && style.isFullyLoaded) {
             style.layers.filter { it.id.startsWith(MapStyle.RAIL_PREFIX) }.forEach {
                 it.setProperties(PropertyFactory.visibility(if (MapStyle.railVisible(it.id, rail)) Property.VISIBLE else Property.NONE))
             }
+            style.layers.filter { it.id.startsWith("${MapStyle.NODE_PREFIX}-") }.forEach { it.setProperties(PropertyFactory.visibility(if (nodes) Property.VISIBLE else Property.NONE)) }
             return
         }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail, nodes)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
             if (base == BaseMap.TOPO) contours(s, dark)
             routes(s)
+            trains(s)
             pin(s)
             if (guiding) guiding = false else if (located) locate(s)
         }
@@ -133,6 +137,24 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val m = map ?: return
         val c = m.projection.toScreenLocation(at)
         val r = 18 * context.resources.displayMetrics.density
+        onNode?.let { pick ->
+            if (m.style?.getLayer(MapStyle.NODES) == null) return@let
+            val near = m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), MapStyle.NODES).filter { it.geometry() is org.maplibre.geojson.Point }.minByOrNull {
+                val p = it.geometry() as org.maplibre.geojson.Point
+                m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude())).let { s -> PointF(s.x - c.x, s.y - c.y).length() }
+            }
+            val nr = near?.text("nr")
+            if (nr != null) { val p = near.geometry() as org.maplibre.geojson.Point; pick(nr, Point(p.latitude(), p.longitude())); return }
+        }
+        // Een trein gaat voor op wat eronder ligt.
+        onTrain?.let { pick ->
+            if (m.style?.getLayer(TRAIN) == null) return@let
+            val near = m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), TRAIN).filter { it.geometry() is org.maplibre.geojson.Point }.minByOrNull {
+                val p = it.geometry() as org.maplibre.geojson.Point
+                m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude())).let { s -> PointF(s.x - c.x, s.y - c.y).length() }
+            }
+            near?.text("id")?.let { pick(it); return }
+        }
         val layers = MapStyle.TAPPABLE.filter { m.style?.getLayer(it) != null }.toTypedArray()
         val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
@@ -148,8 +170,73 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     private fun Feature.text(key: String): String? = if (hasNonNullValueForProperty(key)) getStringProperty(key) else null
     private fun Feature.title(): String? = text("nl") ?: text("naam") ?: text("name") ?: text("name:latin")
 
+    /** Gezet zolang je een knooppuntenroute kan samenstellen. */
+    var onNode: ((String, Point) -> Unit)? = null
+
+    // Treinen
+    /** Gezet zolang een tik op een trein iets mag doen. */
+    var onTrain: ((String) -> Unit)? = null
+    var chasing by mutableStateOf(false)
+    private var dots = emptyList<Dot>()
+    private var line: Train? = null
+    fun showTrain(t: Train?) { line = t; map?.style?.takeIf { it.isFullyLoaded }?.let(::routes) }
+    fun trains(all: List<Dot>) {
+        if (all.isEmpty() && dots.isEmpty()) return
+        dots = all
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::trains)
+    }
+    /** Schuift mee met een rijdende trein, tot je de kaart zelf verplaatst. */
+    fun chase(p: Point) {
+        val m = map ?: return
+        if (chasing && System.currentTimeMillis() > jumpUntil) m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 1000, false)
+    }
+    private var jumpUntil = 0L
+
+    private fun trains(style: Style) {
+        val all = FeatureCollection.fromFeatures(dots.map { d ->
+            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(d.spot.at.lon, d.spot.at.lat)).apply {
+                addStringProperty("id", d.id); addStringProperty("naam", d.line); addStringProperty("beeld", trainImage(d.kind, d.spot.moving))
+                addNumberProperty("hoek", d.spot.bearing); addNumberProperty("maat", if (d.chosen) 1.45f else 1f)
+                addStringProperty("laat", if (d.delay >= 1) "+${d.delay}" else "")
+            }
+        })
+        val source = style.getSourceAs<GeoJsonSource>(TRAIN)
+        if (source != null) { source.setGeoJson(all); return }
+        style.addSource(GeoJsonSource(TRAIN, all))
+        TrainKind.entries.forEach { k -> listOf(true, false).forEach { style.addImage(trainImage(k, it), drawTrain(k.color, it)) } }
+        val under = PIN.takeIf { style.getLayer(it) != null }
+        fun add(l: SymbolLayer) = if (under != null) style.addLayerBelow(l, under) else style.addLayer(l)
+        add(SymbolLayer(TRAIN, TRAIN).withProperties(PropertyFactory.iconImage(Expression.get("beeld")), PropertyFactory.iconRotate(Expression.get("hoek")), PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(6, Expression.product(Expression.literal(.6f), Expression.get("maat"))), Expression.stop(11, Expression.get("maat")))),
+            PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
+        add(SymbolLayer("$TRAIN-naam", TRAIN).withProperties(
+            PropertyFactory.textField(Expression.format(Expression.formatEntry(Expression.get("naam")), Expression.formatEntry(" "), Expression.formatEntry(Expression.get("laat"), Expression.FormatOption.formatTextColor(if (night) 0xFFFF8A80.toInt() else 0xFFC62828.toInt())))),
+            PropertyFactory.textFont(arrayOf("Noto Sans Bold")), PropertyFactory.textSize(11.5f), PropertyFactory.textAnchor(Property.TEXT_ANCHOR_LEFT), PropertyFactory.textOffset(arrayOf(1.15f, 0f)),
+            PropertyFactory.textColor(MapStyle.textColor(night)), PropertyFactory.textHaloColor(MapStyle.haloColor(night)), PropertyFactory.textHaloWidth(1.6f)
+        ).apply { minZoom = 9.3f })
+    }
+    private fun trainImage(k: TrainKind, moving: Boolean) = "trein-${k.name}" + if (moving) "" else "-stil"
+    /** Bol met een neus in de rijrichting; een stilstaande trein heeft geen neus. */
+    private fun drawTrain(color: Int, moving: Boolean): android.graphics.Bitmap {
+        val d = context.resources.displayMetrics.density
+        val size = (30 * d).toInt()
+        return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { image ->
+            val c = android.graphics.Canvas(image); val mid = size / 2f
+            fun shape(radius: Float, nose: Float) = android.graphics.Path().apply {
+                addCircle(mid, mid, radius, android.graphics.Path.Direction.CW)
+                if (moving) op(android.graphics.Path().apply { moveTo(mid, mid - nose); lineTo(mid + radius * .82f, mid - radius * .5f); lineTo(mid - radius * .82f, mid - radius * .5f); close() }, android.graphics.Path.Op.UNION)
+            }
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFFFFFFFF.toInt(); c.drawPath(shape(9.2f * d, 14.4f * d), paint)
+            paint.color = 0xFF000000.toInt() or color; c.drawPath(shape(7f * d, 11.4f * d), paint)
+            paint.color = 0xFFFFFFFF.toInt(); c.drawCircle(mid, mid, 2.4f * d, paint)
+        }
+    }
+
     fun go(p: Point, zoom: Double = 15.0) {
         stopFollowing()
+        chasing = false
+        jumpUntil = System.currentTimeMillis() + 950
         map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).build()), 900)
     }
     fun north() {
@@ -231,6 +318,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             val ends = j.rides.flatMap { listOf(it.from.at, it.to.at) }
             ends.forEach { features += Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat)).apply { addStringProperty("soort", "halte") } }
         }
+        if (shown == null && trip == null) line?.let { t ->
+            line(t.path, "rit")
+            if (t.path.size >= 2) features.last().addStringProperty("kleur", "#%06X".format(t.kind.color))
+            t.stops.forEach { features += Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.at.lon, it.at.lat)).apply { addStringProperty("soort", "halte") } }
+        }
         val all = FeatureCollection.fromFeatures(features)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE)
         if (source != null) { source.setGeoJson(all); return }
@@ -253,7 +345,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         style.addLayerBelow(LineLayer("ov-rit", ROUTE).withFilter(kind("rit")).withProperties(PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), PropertyFactory.lineWidth(5f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
         style.addLayerBelow(CircleLayer("ov-halte", ROUTE).withFilter(kind("halte")).withProperties(PropertyFactory.circleColor("#FFFFFF"), PropertyFactory.circleRadius(4.5f), PropertyFactory.circleStrokeColor("#1E2226"), PropertyFactory.circleStrokeWidth(2f)), MapStyle.FIRST_LABEL)
     }
-    private val night: Boolean get() = shown?.let { it.first || it.second == BaseMap.SATELLITE } ?: false
+    private val night: Boolean get() = shown?.let { it.dark || it.base == BaseMap.SATELLITE } ?: false
 
     /** Hele route in beeld, naast de panelen. Marges in pixels. */
     fun fit(box: Box, left: Int, top: Int, right: Int, bottom: Int) {
@@ -325,6 +417,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val CONTOURS = "hoogtelijnen"
         private const val PIN = "gekozen"
         private const val ROUTE = "route"
+        private const val TRAIN = "rijdend"
+        /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam")
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

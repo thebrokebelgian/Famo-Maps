@@ -108,7 +108,9 @@ class NavService : Service(), LocationListener {
         rerouting = scope.launch {
             Nav.state = Nav.state?.copy(rerouting = true)
             try {
-                val route = router.route(from, state.target.at, state.route.flavour, heading)
+                val rest = ahead(state.route, state.progress?.along ?: 0.0, from)
+                val route = if (rest.isEmpty()) router.route(from, state.target.at, if (state.route.nodes.isEmpty()) state.route.flavour else Flavour.BIKE_BALANCED, heading)
+                    else router.through(from, rest, state.target.at, state.route.flavour, heading)
                 val s = Nav.state ?: return@launch
                 guide = Guide(route)
                 Nav.state = s.copy(route = route, progress = null, rerouting = false)
@@ -120,9 +122,17 @@ class NavService : Service(), LocationListener {
         }
     }
 
+    /** Knooppunten die nog komen. Ben je al dichter bij het volgende, dan sturen we je niet terug naar het vorige. */
+    private fun ahead(r: Route, along: Double, here: Point): List<Pair<String, Point>> {
+        val left = r.nodes.filter { it.at > along + 20 }
+        val skip = left.size >= 2 && Geo.metres(here, left[1].place) < Geo.metres(here, left[0].place)
+        return left.drop(if (skip) 1 else 0).map { it.number to it.place }
+    }
+
     private fun tell(p: Progress) {
         val title = if (p.arrived) "Je bent er" else if (!p.onRoute) "Ga naar de route" else "${distance(p.toNext)}: ${p.next.text().replaceFirstChar { it.lowercase() }}"
-        val text = "Nog ${distance(p.left)}, ${minutes(p.seconds)}"
+        val node = Nav.state?.route?.nodes?.firstOrNull { it.at > p.along }
+        val text = "Nog ${distance(p.left)}, ${minutes(p.seconds)}" + if (node != null) ", knooppunt ${node.number} over ${distance(node.at - p.along)}" else ""
         if (title + text == shown) return
         shown = title + text
         getSystemService(NotificationManager::class.java).notify(ID, notification(title, text))

@@ -10,6 +10,7 @@ enum class Flavour(val travel: Travel, val label: String, val profile: String) {
     BIKE_BALANCED(Travel.BIKE, "Aanbevolen", "trekking"),
     BIKE_CALM(Travel.BIKE, "Rustig", "safety"),
     BIKE_PAVED(Travel.BIKE, "Vlot, verhard", "fastbike"),
+    BIKE_NODES(Travel.BIKE, "Knooppunten", "knoop"),
     FOOT_PATHS(Travel.FOOT, "Wandelpaden", "hiking-mountain"),
     FOOT_SHORT(Travel.FOOT, "Kortste", "shortest");
     companion object { fun of(t: Travel) = entries.filter { it.travel == t } }
@@ -48,6 +49,9 @@ class Route(val points: List<Point>, val heights: FloatArray, val turns: List<Tu
     /** Afstand van de start tot elk punt. */
     val along: DoubleArray = DoubleArray(points.size).also { a -> for (i in 1 until points.size) a[i] = a[i - 1] + Geo.metres(points[i - 1], points[i]) }
     val length: Double get() = along.last()
+    /** Fietsknooppunten onderweg, alleen bij een knooppuntenroute. */
+    var nodes: List<NodeMark> = emptyList(); private set
+    fun with(marks: List<NodeMark>) = apply { nodes = marks }
     // BRouter rekent met een vlotte fietser zonder stops, ruim 21 km/u in de stad. Met 1,2 komen we op een gewoon tempo.
     val seconds: Int = if (flavour.travel == Travel.BIKE) (seconds * 1.2).toInt() else seconds
 
@@ -58,7 +62,7 @@ class Route(val points: List<Point>, val heights: FloatArray, val turns: List<Tu
         // Wie links aanhoudt in dezelfde straat, hoeft die naam niet opnieuw te horen.
         val before = turns.take(i).lastOrNull { names[it.index] != null }?.let { names[it.index] }
         t.copy(street = names[t.index]?.takeUnless { it == before && t.side in listOf(Side.KEEP_LEFT, Side.KEEP_RIGHT) })
-    }, ascent, 0, flavour, ways, busy, unpaved, seconds)
+    }, ascent, 0, flavour, ways, busy, unpaved, seconds).with(nodes)
     private constructor(points: List<Point>, heights: FloatArray, turns: List<Turn>, ascent: Int, zero: Int, flavour: Flavour, ways: Map<WayKind, Int>, busy: Int, unpaved: Int, total: Int)
         : this(points, heights, turns, ascent, if (flavour.travel == Travel.BIKE) Math.round(total / 1.2).toInt() + zero else total + zero, flavour, ways, busy, unpaved)
 

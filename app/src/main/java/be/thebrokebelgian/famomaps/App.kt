@@ -58,6 +58,7 @@ import com.kyant.backdrop.catalog.components.LiquidBottomTabs
 import com.kyant.backdrop.catalog.components.LiquidButton
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 
@@ -75,7 +76,11 @@ fun FamoApp(ui: Ui) {
     val focus = LocalFocusManager.current
     val start = remember { ui.start.let { CameraPosition.Builder().target(LatLng(it.first, it.second)).zoom(it.third).build() } }
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
-    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }) }
+    // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
+    val nodes = ui.nodes || ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
+    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode, nodes) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }, nodes) }
+
+    if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
         Box(Modifier.fillMaxSize()) {
@@ -110,6 +115,7 @@ fun FamoApp(ui: Ui) {
             }
         }
         BackHandler(ui.tab != Tab.MAP) { ui.tab = Tab.MAP }
+        BackHandler(ui.tab == Tab.MAP && ui.tracker.chosen != null) { ui.tracker.choose(null, false) }
         BackHandler(ui.tab == Tab.MAP && ui.selected != null) { ui.select(null) }
         BackHandler(ui.tab == Tab.MAP && ui.plan != null) { ui.closePlan() }
         BackHandler(searching) { focus.clearFocus(); searching = false; ui.field = null }
@@ -161,6 +167,7 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
         else Column(Modifier.align(Alignment.End).width(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersModal(ui, overlay::close) } }
+            if (ui.tracker.on) SideButton(Glyph.TRAIN, "Trein zoeken", false) { overlay.show { TrainsModal(ui, overlay::close) } }
             if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat()) { control.north() }
             SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
                 if (!allowed()) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -176,6 +183,11 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
             var last by remember { mutableStateOf(ui.selected) }
             ui.selected?.let { last = it }
             last?.let { PlaceCard(ui, it) }
+        }
+        AnimatedVisibility(ui.tracker.chosen != null, enter = fadeIn() + slideInVertically(tween(360, easing = Drawer)) { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+            var last by remember { mutableStateOf(ui.tracker.chosen) }
+            ui.tracker.chosen?.let { last = it }
+            last?.let { TrainCard(ui, it) }
         }
     }
 }
@@ -254,6 +266,7 @@ private fun Sources(ui: Ui) {
     val overlay = LocalOverlay.current
     val text = when {
         ui.base == BaseMap.SATELLITE -> "© OpenStreetMap, luchtfoto's: zie bronnen"
+        ui.tracker.on -> "© OpenStreetMap, treinen: Transitous"
         ui.rail -> "© OpenStreetMap, stijl: OpenRailwayMap"
         else -> "© OpenStreetMap"
     }
@@ -289,6 +302,11 @@ private fun LayersModal(ui: Ui, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BaseMap.entries.forEach { b -> BaseTile(b, ui.base == b, Modifier.weight(1f)) { ui.choose(b) } }
         }
+        HorizontalDivider(color = line)
+        ToggleRow("Fietsknooppunten", ui.nodes, "Ingezoomd zie je ook de nummers", framed = false, onChange = ui::showNodes)
+        HorizontalDivider(color = line)
+        ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, onChange = ui.tracker::show)
+        if (ui.tracker.on) TrainLegend()
         HorizontalDivider(color = line)
         ToggleRow("Spoorweglaag", ui.rail, "Bovenop de gekozen kaart", framed = false, onChange = ui::showRail)
         if (ui.rail) RailMode.entries.chunked(2).forEach { pair ->
@@ -428,7 +446,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -456,6 +474,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("PDOK", "Luchtfoto's Nederland, CC BY 4.0", "https://www.pdok.nl"),
             Triple("IGN Géoplateforme", "Luchtfoto's Frankrijk", "https://geoservices.ign.fr"),
             Triple("Sentinel-2 cloudless", "EOX, bevat gewijzigde Copernicus Sentinel-gegevens 2020, CC BY-NC-SA 4.0", "https://s2maps.eu"),
+            Triple("GoVolta", "Dienstregeling van GoVolta-treinen", GoVolta.PAGE),
             Triple("iRail", "Sporen van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),
             Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),

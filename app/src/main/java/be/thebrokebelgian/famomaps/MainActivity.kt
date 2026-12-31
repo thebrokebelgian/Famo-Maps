@@ -64,6 +64,9 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val control = MapControl(app, tiles)
     val snackbar = SnackbarHostState()
 
+    private val perrons = Perrons()
+    val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, ::say) }
+
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set
     var base by mutableStateOf(store.base); private set
@@ -88,7 +91,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private var planning: Job? = null
     private var fetchJob: Job? = null
 
-    fun planTo(to: Place?) { select(null); change(Plan(null, to, store.travel)) }
+    fun planTo(to: Place?) { tracker.choose(null, false); select(null); change(Plan(null, to, store.travel)) }
     /** Een zoekresultaat gaat naar de planner als die erom vroeg, anders naar de kaart. */
     fun chosen(p: Place) { if (field != null) setField(p) else open(p) }
     fun setField(p: Place?) {
@@ -99,7 +102,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun swap() { plan?.let { p -> change(p.copy(from = p.to, to = p.from ?: Place(HERE, "", control.position() ?: return say("Je positie is nog niet gekend.")))) } }
     fun travel(t: Travel) { store.travel = t; plan?.let { change(it.copy(travel = t)) } }
     fun flavour(f: Flavour) { plan?.let { plan = it.copy(chosen = f); drawPlan() } }
-    fun closePlan() { planning?.cancel(); plan = null; field = null; control.onHold = null; control.showRoutes(null); control.mark(null) }
+    fun closePlan() { planning?.cancel(); plan = null; field = null; steps = emptyList(); control.onNode = null; control.onHold = null; control.showRoutes(null); control.mark(null) }
     fun retryPlan() { plan?.let(::change) }
 
     private fun change(next: Plan) {
@@ -109,10 +112,15 @@ class Ui(app: Application) : AndroidViewModel(app) {
         plan = fresh
         control.showRoutes(null)
         control.mark(fresh.to?.at)
-        val to = fresh.to ?: return
+        control.onNode = if (fresh.travel == Travel.BIKE) ::pickNode else null
+        val picked = fresh.picked?.takeIf { fresh.travel == Travel.BIKE }
+        if (fresh.to == null && picked == null) return
+        if (picked != null) plan = fresh.copy(busy = true, chosen = Flavour.BIKE_NODES)
         planning = viewModelScope.launch {
             val from = fresh.from?.at ?: Locator.now(getApplication(), control.position())
             if (from == null) { plan = plan?.copy(busy = false, error = "Ik ken je positie niet. Zet je locatie aan of kies een vertrekpunt."); return@launch }
+            if (picked != null) { ownNodes(from, picked, fresh.to); return@launch }
+            val to = fresh.to!!
             plan = plan?.copy(start = from, offline = router.offline(from, to.at))
             if (fresh.travel == Travel.TRANSIT) { journeys(from, to.at, null); return@launch }
             var problem: String? = null
@@ -129,6 +137,40 @@ class Ui(app: Application) : AndroidViewModel(app) {
             plan = plan?.copy(busy = false, error = problem.takeIf { plan?.routes?.isEmpty() == true })
         }
     }
+    // Fietsknooppunten
+    var nodes by mutableStateOf(store.nodes); private set
+    fun showNodes(on: Boolean) { nodes = on; store.nodes = on }
+
+    /** Een tik op een knooppunt: het eerste begint een eigen route, elk volgende verlengt ze langs het netwerk. */
+    private fun pickNode(number: String, at: Point) {
+        val p = plan ?: return
+        viewModelScope.launch {
+            val net = try { router.nodes() } catch (_: IOException) { return@launch say("De knooppunten konden niet geladen worden.") }
+            val tapped = net.at(at, number) ?: return@launch
+            val sofar = p.picked.orEmpty()
+            if (sofar.lastOrNull() == tapped) return@launch
+            val more = if (sofar.isEmpty()) listOf(tapped) else withContext(Dispatchers.Default) { net.between(sofar.last(), tapped) }?.drop(1) ?: return@launch say("Knooppunt $number hangt niet aan je route vast.")
+            // Bestemming die je eerder koos, blijft het einde; anders eindigt de rit aan het laatste knooppunt.
+            if (plan === p || plan?.picked == p.picked) { steps = steps + sofar.size; change(plan!!.copy(picked = sofar + more)) }
+        }
+    }
+    /** Hoe lang de route was voor elke tik, om stap voor stap terug te kunnen. */
+    private var steps = emptyList<Int>()
+    fun unpick() { val p = plan ?: return; val n = steps.lastOrNull() ?: 0; steps = steps.dropLast(1); change(p.copy(picked = p.picked?.take(n)?.ifEmpty { null })) }
+    fun automatic() { steps = emptyList(); plan?.let { change(it.copy(picked = null)) } }
+
+    private suspend fun ownNodes(from: Point, picked: List<Int>, to: Place?) {
+        try {
+            val net = router.nodes()
+            val via = picked.map { net.number(it) to net.place(it) }
+            val end = to?.at ?: via.last().second
+            plan = plan?.copy(start = from, offline = router.offline(from, end))
+            val route = router.through(from, via, end, Flavour.BIKE_NODES)
+            plan = plan?.copy(routes = mapOf(Flavour.BIKE_NODES to route), chosen = Flavour.BIKE_NODES, busy = false)
+            drawPlan()
+        } catch (e: IOException) { plan = plan?.copy(busy = false, error = e.message) }
+    }
+
     // Openbaar vervoer
     val transit = Transit()
     var choice by mutableStateOf(store.transit); private set
@@ -161,7 +203,6 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun pick(i: Int) { plan = plan?.copy(journey = i); drawPlan() }
     fun at(time: java.time.Instant?, arrive: Boolean) { plan?.let { change(it.copy(time = time, arrive = arrive && time != null)) } }
     fun prefer(c: TransitChoice) { if (c == choice) return; choice = c; store.transit = c; plan?.takeIf { it.travel == Travel.TRANSIT }?.let(::change) }
-    private val perrons = Perrons()
     fun openJourney(j: Journey) {
         journey = j
         viewModelScope.launch { perrons.fill(j).let { full -> if (journey === j) swap(j, full) } }
@@ -198,7 +239,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun startNavigation() {
         val p = plan ?: return
         val route = p.routes[p.chosen] ?: return
-        val to = p.to ?: return
+        val to = p.to ?: route.nodes.lastOrNull()?.let { Place("Knooppunt ${it.number}", "", it.place) } ?: return
         viewModelScope.launch {
             // Straatnamen ophalen mag de start hoogstens even ophouden.
             val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
@@ -232,6 +273,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     init {
         control.onTap = { select(it) }
+        control.onTrain = { id -> if (plan == null && Nav.state == null) { select(null); tracker.tap(id) } }
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }
         measure()
     }
@@ -245,6 +287,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         // Een plek die al bewaard is, tonen we als bewaard.
         selected = p?.let { new -> places.firstOrNull { it.id == new.id && new.id != 0L || Geo.metres(it.at, new.at) < 5 && it.name == new.name } ?: new }
         control.mark(p?.at)
+        if (p != null) tracker.choose(null, false)
     }
     fun open(p: Place) { tab = Tab.MAP; select(p); control.go(p.at) }
     fun toggleSaved(p: Place) {

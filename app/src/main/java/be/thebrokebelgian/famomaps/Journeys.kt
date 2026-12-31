@@ -40,9 +40,9 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 private val dayName = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("nl-BE"))
-private fun day(d: LocalDate): String = when (d) { LocalDate.now() -> "Vandaag"; LocalDate.now().plusDays(1) -> "Morgen"; else -> d.format(dayName) }
+fun day(d: LocalDate): String = when (d) { LocalDate.now() -> "Vandaag"; LocalDate.now().plusDays(1) -> "Morgen"; else -> d.format(dayName) }
 private fun name(h: Halt, ui: Ui): String = when (h.name) { "START" -> ui.plan?.from?.name ?: HERE; "END" -> ui.plan?.to?.name ?: "Bestemming"; else -> h.name }
-private val late: Color @Composable get() = MaterialTheme.colorScheme.error
+val late: Color @Composable get() = MaterialTheme.colorScheme.error
 
 /** "18:39 tot 08:00 (+1)" als je de volgende dag aankomt. */
 private fun hours(j: Journey): String {
@@ -141,7 +141,7 @@ fun LineBadge(ride: Ride, line: String, color: Int) {
 
 /** Loopt enkel zolang het scherm te zien is, zodat we op de achtergrond niets blijven opvragen. */
 @Composable
-private fun WhileVisible(key: Any, work: suspend () -> Unit) {
+fun WhileVisible(key: Any, work: suspend () -> Unit) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(key, owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { work() } }
 }
@@ -166,7 +166,7 @@ fun JourneyModal(ui: Ui, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Warning(text: String) {
+fun Warning(text: String) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.error.copy(alpha = .14f)).padding(horizontal = 14.dp, vertical = 10.dp)) { Text(text, style = MaterialTheme.typography.bodyMedium) }
 }
 
@@ -229,7 +229,7 @@ private fun StopLine(h: Halt, name: String, tint: Color, ride: Ride, top: Boolea
 
 /** Verticale lijn van de tijdlijn, gestippeld voor stappen en fietsen. */
 @Composable
-private fun Rail(tint: Color, dotted: Boolean, top: Boolean, bottom: Boolean, dot: Boolean) {
+fun Rail(tint: Color, dotted: Boolean, top: Boolean, bottom: Boolean, dot: Boolean) {
     val ink = MaterialTheme.colorScheme.onSurface
     val fill = if (isDark) Color(0xFF1E2226) else Color.White
     Box(Modifier.width(16.dp).fillMaxHeight().drawBehind {

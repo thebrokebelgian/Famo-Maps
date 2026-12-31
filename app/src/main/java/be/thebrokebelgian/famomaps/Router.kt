@@ -60,19 +60,32 @@ class Router(private val context: Context, private val tiles: Tiles) {
     fun offline(vararg p: Point): Boolean = installed().let { have -> p.all { Region.of(it) in have } }
 
     /** Berekent op het toestel als de gegevens er zijn, anders online. [heading] vermijdt meteen omkeren bij een nieuwe route onderweg. */
-    suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null): Route = turn.withLock {
-        if (Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
-        val json = if (offline(from, to)) try { local(from, to, flavour, heading) } catch (e: RouteError) {
+    suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null): Route {
+        if (flavour != Flavour.BIKE_NODES) return through(from, emptyList(), to, flavour, heading)
+        val net = nodes()
+        val chain = withContext(Dispatchers.Default) { net.chain(from, to) } ?: throw RouteError("Tussen deze plekken ligt geen knooppuntennetwerk.")
+        return through(from, chain.map { net.number(it) to net.place(it) }, to, flavour, heading)
+    }
+
+    private var graph: NodeNet? = null
+    suspend fun nodes(): NodeNet = graph ?: withContext(Dispatchers.IO) { NodeNet.read(context.assets.open("knopen.bin")) }.also { graph = it }
+
+    /** Een route langs vaste knooppunten [via], als nummer en plaats. */
+    suspend fun through(from: Point, via: List<Pair<String, Point>>, to: Point, flavour: Flavour, heading: Int? = null): Route = turn.withLock {
+        if (via.isEmpty() && Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
+        // Twee keer dezelfde plek na elkaar kan de motor niet aan.
+        val stops = ArrayList<Point>().apply { add(from); via.forEach { if (Geo.metres(last(), it.second) >= 15) add(it.second) }; if (Geo.metres(last(), to) >= 15 || size < 2) add(to) }
+        val json = if (offline(*stops.toTypedArray())) try { local(stops, flavour, heading) } catch (e: RouteError) {
             // De weg kan door een vak lopen dat niet gedownload is; online lukt het dan misschien wel.
-            try { online(from, to, flavour) } catch (_: IOException) { throw e }
-        } else online(from, to, flavour)
-        withContext(Dispatchers.Default) { try { Route.parse(json, flavour) } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
+            try { online(stops, flavour) } catch (_: IOException) { throw e }
+        } else online(stops, flavour)
+        withContext(Dispatchers.Default) { try { Route.parse(json, flavour).let { if (via.isEmpty()) it else it.with(NodeNet.marks(it, via)) } } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
     }
 
     /** Voegt straatnamen toe. De tegels die daarvoor nodig zijn, blijven meteen bewaard voor onderweg. */
     suspend fun named(route: Route): Route = withContext(Dispatchers.IO) { route.named(StreetNames { tiles.load(Layer.BASE, it) }.of(route)) }
 
-    private suspend fun local(from: Point, to: Point, flavour: Flavour, heading: Int?): String = runInterruptible(Dispatchers.Default) {
+    private suspend fun local(stops: List<Point>, flavour: Flavour, heading: Int?): String = runInterruptible(Dispatchers.Default) {
         unpack()
         val setup = RoutingContext().apply {
             localFunction = File(profiles, "${flavour.profile}.brf").path
@@ -82,7 +95,7 @@ class Router(private val context: Context, private val tiles: Tiles) {
         }
         fun node(label: String, p: Point) = OsmNodeNamed().apply { name = label; ilon = Math.round((p.lon + 180) * 1e6).toInt(); ilat = Math.round((p.lat + 90) * 1e6).toInt() }
         // De motor past deze lijst zelf aan: ze moet dus wijzigbaar zijn.
-        val engine = RoutingEngine(null, null, segments, mutableListOf(node("from", from), node("to", to)), setup)
+        val engine = RoutingEngine(null, null, segments, stops.mapIndexed { i, p -> node(if (i == 0) "from" else if (i == stops.lastIndex) "to" else "via$i", p) }.toMutableList(), setup)
         engine.quite = true
         try { engine.doRun(60_000) } catch (e: OutOfMemoryError) { throw RouteError("Deze route is te lang om op je toestel te berekenen.") }
         // Bij een fout geeft de motor een lege route terug, geen null.
@@ -91,13 +104,14 @@ class Router(private val context: Context, private val tiles: Tiles) {
         FormatJson(setup).format(track)
     }
 
-    private suspend fun online(from: Point, to: Point, flavour: Flavour): String = runInterruptible(Dispatchers.IO) {
+    private suspend fun online(stops: List<Point>, flavour: Flavour): String = runInterruptible(Dispatchers.IO) {
         val url = "https://brouter.de/brouter".toHttpUrl().newBuilder()
-            .addQueryParameter("lonlats", listOf(from, to).joinToString("|") { "%.6f,%.6f".format(java.util.Locale.ROOT, it.lon, it.lat) })
-            .addQueryParameter("profile", flavour.profile).addQueryParameter("alternativeidx", "0")
+            .addQueryParameter("lonlats", stops.joinToString("|") { "%.6f,%.6f".format(java.util.Locale.ROOT, it.lon, it.lat) })
+            .addQueryParameter("profile", if (flavour == Flavour.BIKE_NODES) "trekking" else flavour.profile).addQueryParameter("alternativeidx", "0")
+            .apply { if (flavour == Flavour.BIKE_NODES) addQueryParameter("profile:stick_to_cycleroutes", "1") }
             .addQueryParameter("format", "geojson").addQueryParameter("timode", "3").build()
         val text = try { net.newCall(Request.Builder().url(url).header("User-Agent", Tiles.AGENT).build()).execute().use { r -> r.body!!.string().also { if (!r.isSuccessful && !it.contains("position")) throw IOException("HTTP ${r.code}") } } }
-        catch (_: IOException) { throw RouteError(if (Region.of(from) == null) "Zonder internet kan ik hier geen route berekenen." else "Geen internet. Download bij Instellingen de routes voor deze streek om ook offline te plannen.") }
+        catch (_: IOException) { throw RouteError(if (Region.of(stops.first()) == null) "Zonder internet kan ik hier geen route berekenen." else "Geen internet. Download bij Instellingen de routes voor deze streek om ook offline te plannen.") }
         if (!text.trimStart().startsWith("{")) throw explain(text)
         text
     }
@@ -116,6 +130,11 @@ class Router(private val context: Context, private val tiles: Tiles) {
         if (stamp.exists() && stamp.readText() == "${BuildConfig.VERSION_CODE}") return
         profiles.mkdirs()
         context.assets.list("brouter")!!.forEach { n -> context.assets.open("brouter/$n").use { i -> File(profiles, n).outputStream().use { i.copyTo(it) } } }
+        // Eigen bestand in plaats van een losse instelling: de motor onthoudt profielen per bestand en zou de instelling anders ook voor gewone routes gebruiken.
+        val plain = File(profiles, "trekking.brf").readText()
+        val sticky = plain.replace(Regex("(assign\\s+stick_to_cycleroutes\\s*=\\s*)false"), "$1true")
+        check(sticky != plain) { "trekking.brf ziet er anders uit dan verwacht" }
+        File(profiles, "knoop.brf").writeText(sticky)
         stamp.writeText("${BuildConfig.VERSION_CODE}")
     }
 

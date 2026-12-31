@@ -15,6 +15,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +56,7 @@ enum class PlanField { FROM, TO }
 data class Plan(val from: Place?, val to: Place?, val travel: Travel, val routes: Map<Flavour, Route> = emptyMap(), val chosen: Flavour = Flavour.of(travel).firstOrNull() ?: Flavour.BIKE_BALANCED,
                 val journeys: List<Journey> = emptyList(), val journey: Int = 0, val earlier: String? = null, val later: String? = null,
                 /** Gekozen vertrek- of aankomsttijd; null is nu. */ val time: Instant? = null, val arrive: Boolean = false,
+                /** Zelf aangetikte knooppunten; null laat de app kiezen. */ val picked: List<Int>? = null,
                 val busy: Boolean = false, val error: String? = null, val start: Point? = null, val offline: Boolean = true)
 
 object Locator {
@@ -142,7 +145,7 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         }
         if (plan.travel == Travel.TRANSIT) TransitBar(ui, plan)
         when {
-            plan.to == null -> Text("Kies waar je naartoe wil, of hou je vinger op de kaart.", Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            plan.to == null && plan.picked == null -> Text(if (plan.travel == Travel.BIKE) "Kies waar je naartoe wil, hou je vinger op de kaart, of tik op knooppunten." else "Kies waar je naartoe wil, of hou je vinger op de kaart.", Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             plan.error != null -> Text(plan.error, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
             plan.travel == Travel.TRANSIT && plan.journeys.isNotEmpty() -> JourneyList(ui, plan)
             plan.routes.isEmpty() -> Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -150,6 +153,7 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
             }
             else -> plan.routes.forEach { (f, r) -> RouteRow(f, r, plan.chosen == f) { ui.flavour(f) } }
         }
+        if (plan.chosen == Flavour.BIKE_NODES && route != null) NodeStrip(ui, plan, route)
         if (route != null) {
             if (route.climbs) Profile(route, Modifier.fillMaxWidth().height(56.dp))
             Ways(route)
@@ -191,6 +195,27 @@ private fun EndField(glyph: Glyph, label: String, value: String?, onClick: () ->
 @Composable
 fun Tap(glyph: Glyph, label: String, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Icon(glyph) }
+}
+
+/** De nummers die je volgt, en de knoppen om zelf een route samen te stellen. */
+@Composable
+private fun NodeStrip(ui: Ui, plan: Plan, route: Route) {
+    val color = if (isDark) Color(0xFF4FC3C7) else Color(0xFF00787E)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        route.nodes.forEach { NodeBadge(it.number, color) }
+    }
+    if (plan.picked == null) Detail("Tik op knooppunten op de kaart om zelf een route samen te stellen.")
+    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FormButton("Stap terug", Modifier.weight(1f)) { ui.unpick() }
+        FormButton(if (plan.to == null) "Wissen" else "Automatisch", Modifier.weight(1f)) { ui.automatic() }
+    }
+}
+
+@Composable
+fun NodeBadge(number: String, color: Color = if (isDark) Color(0xFF4FC3C7) else Color(0xFF00787E)) {
+    Box(Modifier.defaultMinSize(34.dp, 34.dp).clip(CircleShape).background(if (isDark) Color(0xFF0E4A4D) else Color.White).border(2.dp, color, CircleShape).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Text(number, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (isDark) Color.White else Color(0xFF17322F), maxLines = 1)
+    }
 }
 
 @Composable
@@ -322,6 +347,13 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
                     Text("Daarna ${if (then.side == Side.ARRIVE) "ben je er" else then.text().replaceFirstChar { it.lowercase() }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        val coming = if (p != null && p.onRoute && !p.arrived) state.route.nodes.filter { it.at > p.along } else emptyList()
+        if (coming.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).glass(26.dp, Material.MODAL).edge(RoundedCornerShape(26.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NodeBadge(coming[0].number)
+            Text("over ${distance(coming[0].at - p!!.along)}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            coming.drop(1).take(3).forEach { NodeBadge(it.number) }
         }
         if (Nav.voice && Speaker.state is Flemish.Missing) MissingVoice()
         val pill = RoundedCornerShape(26.dp)
