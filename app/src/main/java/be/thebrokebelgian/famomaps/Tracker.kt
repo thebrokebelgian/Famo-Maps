@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,14 +45,14 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
     /** Elke seconde, zolang de kaart zichtbaar is. */
     suspend fun tick() {
         val now = Instant.now()
-        if (on) fetchIfNeeded(now)
+        if (on) { fetchIfNeeded(now); askBoards(now) }
         if (busy) goVolta(now)
         refresh()
         val pick = chosen
         val v = volta
         val dots = withContext(Dispatchers.Default) {
-            val moving = if (!on) emptyList() else (trains + v?.running(now).orEmpty()).filter { it.id != pick?.id }.mapNotNull { t -> t.spot(now)?.let { t to it } }
-            val all = if (pick == null) moving else moving.filter { (t, s) -> t.number != pick.number || pick.spot(now)?.let { Geo.metres(it.at, s.at) > 6000 } ?: true }
+            val moving = if (!on) emptyList() else v?.running(now).orEmpty().let { own -> trains.filter { t -> own.none { it.line == t.line } } + own }.filter { it.id != pick?.id }.mapNotNull { t -> t.spot(now)?.let { t to it } }
+            val all = if (pick == null) moving else moving.filter { (t, s) -> t.number != pick.number || t.line.startsWith("GV ") != pick.line.startsWith("GV ") || pick.spot(now)?.let { Geo.metres(it.at, s.at) > 6000 } ?: true }
             Train.unique(all).map { (t, s) -> Dot(t.id, t.line, t.kind, s, t.stops[s.next].delay, false) }
         }
         if (chosen !== pick) return
@@ -80,16 +79,44 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
             try {
                 val precision = if (zoom >= 11) 5 else if (zoom >= 8) 4 else 3
                 val list = feed.around(box, wide, precision, now)
-                if (on) { trains = list; area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
+                if (on) { trains = list.map(::known); area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
             } catch (e: IOException) { if (!failed) say(if (Net.offline(e)) "Treinen volgen lukt niet zonder internet." else "De treinserver antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true } catch (_: JSONException) { failed = true }
+        }
+    }
+
+    /** Laatst gekende vertraging van NMBS-treinen, in seconden. Blijft gelden tot een volgend station iets anders zegt. */
+    private val late = HashMap<String, Long>()
+    private fun known(t: Train) = late[t.id]?.let(t::late) ?: t
+    private var boardsAt = 0L
+    private var asking: Job? = null
+
+    /**
+     * Transitous mist de meeste vertragingen van de NMBS; iRail kent ze wel, maar enkel per station.
+     * Daarom vragen we de aankomstborden van de stations waar de meeste treinen in beeld naartoe rijden, hoogstens [BOARDS] per anderhalve minuut.
+     */
+    private fun askBoards(now: Instant) {
+        val time = System.currentTimeMillis()
+        if (far || trains.isEmpty() || time - boardsAt < 90_000 || asking?.isActive == true) return
+        val view = control.view() ?: return
+        boardsAt = time
+        val near = trains.mapNotNull { t -> t.spot(now)?.takeIf { it.at.lat in view.south..view.north && it.at.lon in view.west..view.east }?.let { s -> t.stops[s.next].station } }
+        val stations = near.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(BOARDS).map { it.key }
+        asking = scope.launch {
+            for (station in stations) {
+                val board = perrons.arriving(station, now)
+                trains.forEach { t -> t.stops.firstOrNull { it.station == station && it.plannedArrival != null }?.let { stop ->
+                    val seen = if (t.line.startsWith("S")) board.onLine(t.line, stop.plannedArrival!!) else t.number?.let { board.find(it, stop.plannedArrival!!) }
+                    if (seen != null) late[t.id] = seen.delay.toLong()
+                } }
+                trains = trains.map(::known)
+            }
+            if (late.size > 3000) late.clear()
         }
     }
 
     private suspend fun timetable(): GoVolta = volta ?: withContext(Dispatchers.IO) { GoVolta(context.assets.open("govolta.json").bufferedReader().readText()) }.also { volta = it }
     private suspend fun goVolta(now: Instant) {
         val v = timetable()
-        val today = now.atZone(GoVolta.ZONE).toLocalDate()
-        if (asked != today) { asked = today; scope.launch { v.refresh(context, today) } }
         val time = System.currentTimeMillis()
         if (time - livedAt > 60_000) {
             livedAt = time
@@ -99,8 +126,17 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         chosen?.takeIf { it.company == "GoVolta" }?.let { old -> v.find(old.id)?.let { if (it !== old) { chosen = it; control.showTrain(it) } } }
     }
     private var livedAt = 0L
-    private suspend fun live(v: GoVolta, trains: List<Train>) = trains.forEach { v.live(it.id, perrons.goVolta(it)) }
-    private var asked: LocalDate? = null
+    /** Hun ritnummer in de open data; opnieuw zoeken hoeft hoogstens om de tien minuten. */
+    private val rides = HashMap<String, String>()
+    private val missed = HashMap<String, Long>()
+    private suspend fun live(v: GoVolta, trains: List<Train>) = trains.forEach { t ->
+        try {
+            val known = rides[t.id]
+            val trip = if (known != null) feed.trip(known) else if (System.currentTimeMillis() - (missed[t.id] ?: 0) > 600_000) feed.goVolta(t).also { if (it == null) missed[t.id] = System.currentTimeMillis() } else null
+            if (trip != null) { rides[t.id] = trip.id; v.today(t.id, trip) }
+        } catch (_: IOException) { } catch (_: JSONException) { }
+        v.live(t.id, perrons.goVolta(t))
+    }
 
     private fun refresh() {
         val t = chosen ?: return
@@ -108,11 +144,11 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         refreshedAt = System.currentTimeMillis()
         refreshing = scope.launch {
             // Lukt het niet, dan rijdt de trein verder volgens de laatste tijden die we hebben.
-            try { val full = feed.trip(t.id); if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
+            try { val full = feed.trip(t.id).let { perrons.ride(it) ?: known(it) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
         }
     }
 
-    fun tap(id: String) { (trains + volta?.running(Instant.now()).orEmpty()).firstOrNull { it.id == id }?.let { choose(it, false) } }
+    fun tap(id: String) { (volta?.running(Instant.now()).orEmpty() + trains).firstOrNull { it.id == id }?.let { choose(it, false) } }
     /** Kiest een trein. Met [go] springt de kaart ernaartoe en volgt ze hem. */
     fun choose(t: Train?, go: Boolean) {
         chosen = t; refreshedAt = 0; livedAt = 0; refreshing?.cancel()
@@ -123,6 +159,8 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         else if (go) { control.go(s?.at ?: t.stops.first().at, 11.5); control.chasing = s != null }
     }
     fun chase(v: Boolean) { control.chasing = v; if (v) spot?.let { control.stopFollowing(); control.chase(it.at) } }
+
+    private companion object { const val BOARDS = 6 }
 
     suspend fun find(text: String): List<Train> {
         val now = Instant.now()
@@ -135,7 +173,6 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         val now = Instant.now()
         val night = async { try { feed.sleepers(now) } catch (_: IOException) { null } catch (_: JSONException) { null } }
         val v = timetable()
-        v.refresh(context, now.atZone(GoVolta.ZONE).toLocalDate())
         night.await() to v.coming(now)
     }
 }

@@ -30,7 +30,7 @@ enum class TrainKind(val label: String, val color: Int) {
 }
 
 data class Stop(val name: String, val at: Point, val arrival: Instant?, val departure: Instant?, val plannedArrival: Instant? = arrival, val plannedDeparture: Instant? = departure,
-                val track: String? = null, val skipped: Boolean = false) {
+                val track: String? = null, val skipped: Boolean = false, /** Stationsnummer van de NMBS. */ val station: String? = null) {
     val delay: Int get() {
         fun late(real: Instant?, planned: Instant?) = if (real != null && planned != null) Duration.between(planned, real).toMinutes().toInt() else null
         return late(arrival, plannedArrival) ?: late(departure, plannedDeparture) ?: 0
@@ -45,12 +45,15 @@ data class Spot(val at: Point, val bearing: Double, val moving: Boolean, val nex
  * met vertraging als die gekend is: optrekken, rijden en remmen tussen twee haltes.
  */
 class Train(val id: String, val line: String, val kind: TrainKind, val towards: String?, val company: String?, val stops: List<Stop>, val path: List<Point>,
-            val live: Boolean, val cancelled: Boolean = false, /** Uit een vast ingebouwde dienstregeling. */ val fixed: Boolean = false) {
+            val live: Boolean, val cancelled: Boolean = false, /** Uit een vast ingebouwde dienstregeling. */ val fixed: Boolean = false,
+            val number: String? = Regex("\\d+").findAll(line).lastOrNull()?.value) {
     private val along = DoubleArray(path.size).also { a -> for (i in 1 until path.size) a[i] = a[i - 1] + Geo.metres(path[i - 1], path[i]) }
     private val marks = marks()
     val start: Instant get() = stops.first().departure ?: stops.first().arrival!!
     val end: Instant get() = stops.last().arrival ?: stops.last().departure!!
-    val number: String? = Regex("\\d+").findAll(line).lastOrNull()?.value
+    fun copy(stops: List<Stop> = this.stops, live: Boolean = this.live, cancelled: Boolean = this.cancelled) = Train(id, line, kind, towards, company, stops, path, live, cancelled, fixed, number)
+    /** Dezelfde trein, [seconds] later dan gepland. */
+    fun late(seconds: Long) = copy(stops.map { it.copy(arrival = it.plannedArrival?.plusSeconds(seconds), departure = it.plannedDeparture?.plusSeconds(seconds)) }, true)
 
     /** Null als de trein nog niet klaarstaat of al aangekomen is. */
     fun spot(now: Instant): Spot? {
@@ -133,7 +136,8 @@ class Train(val id: String, val line: String, val kind: TrainKind, val towards: 
             val kept = ArrayList<Pair<Train, Spot>>()
             val byNumber = HashMap<String, MutableList<Pair<Train, Spot>>>()
             for (x in list.sortedByDescending { it.first.live }) {
-                val n = x.first.number?.takeIf { it.length >= 2 }?.trimStart('0')
+                // GV 80 en IC 80 zijn twee verschillende treinen.
+                val n = x.first.number?.takeIf { it.length >= 2 }?.trimStart('0')?.let { if (x.first.line.startsWith("GV ")) "GV$it" else it }
                 val same = n?.let { byNumber.getOrPut(it) { ArrayList() } }
                 if (same != null && same.any { source(it.first.id) != source(x.first.id) && Geo.metres(it.second.at, x.second.at) < 6000 }) continue
                 same?.add(x); kept += x
@@ -151,6 +155,16 @@ class TrainFeed {
     /** [far]: van ver enkel de internationale treinen, anders wordt het antwoord te groot. */
     suspend fun around(box: Box, far: Boolean, precision: Int, now: Instant): List<Train> = read(get(areaUrl(box, far, precision, now)), precision)
     suspend fun trip(id: String): Train = trip(get("$ROOT/trip".toHttpUrl().newBuilder().addQueryParameter("tripId", id).addQueryParameter("language", "nl").build()), id)
+
+    /** Zoekt de rit van een GoVolta-trein op in de open data, aan een klein station waar weinig anders vertrekt. */
+    suspend fun goVolta(t: Train): Train? {
+        val stop = t.stops.firstOrNull { it.name == "Lage Zwaluwe" || it.name == "Baarn" } ?: return null
+        val url = "$ROOT/stoptimes".toHttpUrl().newBuilder().addQueryParameter("center", "%.5f,%.5f".format(Locale.ROOT, stop.at.lat, stop.at.lon)).addQueryParameter("radius", "900").addQueryParameter("n", "40")
+            .addQueryParameter("time", stop.plannedDeparture!!.minusSeconds(1800).toString()).addQueryParameter("language", "nl").build()
+        val list = JSONObject(get(url)).optJSONArray("stopTimes") ?: return null
+        val id = (0 until list.length()).map(list::getJSONObject).firstOrNull { it.optString("displayName") == t.line && it.getJSONObject("place").time("scheduledDeparture")?.let { d -> Duration.between(stop.plannedDeparture, d).abs().toHours() < 2 } == true }
+        return trip(id?.getString("tripId") ?: return null)
+    }
 
     /** Zoekt een rijdende trein op naam of nummer, in de Benelux en omstreken en bij alle internationale treinen. */
     suspend fun find(text: String, now: Instant): List<Train> {
@@ -217,11 +231,12 @@ class TrainFeed {
             val timed = stops.filter { it.arrival != null || it.departure != null }
             if (timed.size < 2 || path.size < 2) throw JSONException("Rit zonder haltes")
             return Train(id, l.text("displayName") ?: l.text("routeShortName") ?: "Trein", TrainKind.of(l.getString("mode")) ?: TrainKind.REGIONAL, legs.last().text("headsign") ?: timed.last().name, l.text("agencyName"),
-                timed, path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"))
+                timed, path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"),
+                number = l.text("tripShortName")?.takeIf { n -> n.all(Char::isDigit) } ?: Regex("\\d+").findAll(l.text("displayName").orEmpty()).lastOrNull()?.value)
         }
 
         private fun stop(o: JSONObject, a: Instant? = o.time("arrival"), d: Instant? = o.time("departure"), pa: Instant? = o.time("scheduledArrival"), pd: Instant? = o.time("scheduledDeparture")) =
-            Stop(o.optString("name"), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"))
+            Stop(o.optString("name"), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"), Transit.nmbs(o.text("stopId")))
         private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
         private fun JSONObject.time(key: String): Instant? = text(key)?.let(Instant::parse)
     }

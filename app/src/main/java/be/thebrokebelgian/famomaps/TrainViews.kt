@@ -67,7 +67,7 @@ fun TrainCard(ui: Ui, t: Train) {
         }
         if (t.cancelled) Warning("Deze trein rijdt vandaag niet of niet volledig.")
         Text(doing(t, spot), style = MaterialTheme.typography.bodyMedium)
-        Detail(listOfNotNull(spot?.takeIf { it.moving }?.let { "ongeveer ${it.speed / 5 * 5} km/u" }, if (t.live && t.company == "GoVolta") "vertraging gemeten in België" else if (t.live) "met live vertraging" else if (t.fixed) "ingebouwde dienstregeling" else "volgens dienstregeling", t.company).joinToString(", "))
+        Detail(listOfNotNull(spot?.takeIf { it.moving }?.let { "ongeveer ${it.speed / 5 * 5} km/u" }, if (t.live) "met live vertraging" else if (t.fixed) "ingebouwde dienstregeling" else "volgens dienstregeling", t.company).joinToString(", "))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton("Haltes", Modifier.weight(1f)) { overlay.show { StopsModal(ui, overlay::close) } }
             FormButton(if (ui.tracker.chasing) "Loslaten" else "Volgen", Modifier.weight(1f), primary = !ui.tracker.chasing, enabled = spot != null) { ui.tracker.chase(!ui.tracker.chasing) }
@@ -103,10 +103,10 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
         }
         if (t.company == "GoVolta") {
             val links = LocalUriHandler.current
-            Detail(if (t.fixed) "Tijden zoals GoVolta ze op 31 december 2026 publiceerde. Ze kunnen intussen gewijzigd zijn." else "Tijden van govolta.nl.")
-            Detail(if (t.live) "Spoor en vertraging in Antwerpen en Gent komen van iRail. Die vertraging rekenen we door voor de haltes erna." else "Er is nu geen live vertraging bekend voor deze trein.")
+            Detail(if (t.fixed) "Tijden zoals GoVolta ze op 31 december 2026 publiceerde. Ze kunnen intussen gewijzigd zijn." else "Tijden en sporen van vandaag komen uit de open data van de Nederlandse spoorwegen, via Transitous.")
+            Detail(if (t.live) "In Antwerpen en Gent komen spoor en vertraging van iRail. Voor Frankrijk en Duitsland rekenen we de laatst gekende vertraging door." else "Er is nu geen live vertraging bekend voor deze trein.")
             FormButton("Nakijken op govolta.nl", Modifier.fillMaxWidth()) { links.openUri(GoVolta.PAGE) }
-        } else Detail("De plaats op de kaart is berekend; niemand deelt gps-posities van treinen. Gegevens via Transitous.")
+        } else Detail("De plaats op de kaart is berekend; niemand deelt gps-posities van treinen. " + if (t.live && t.stops.any { it.station != null }) "Vertraging en spoor komen live van de NMBS, via iRail." else "Gegevens via Transitous.")
     }
 }
 

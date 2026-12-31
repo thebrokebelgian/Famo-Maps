@@ -83,7 +83,7 @@ class TransitTest {
             {"vehicle":"BE.NMBS.IC1819","vehicleinfo":{"shortname":"IC 1819","number":"1819"},"platform":"4","platforminfo":{"name":"4","normal":"1"}},
             {"vehicle":"BE.NMBS.S532064","vehicleinfo":{"shortname":"S53 2064","number":"2064"},"platform":"11","platforminfo":{"name":"11","normal":"0"}},
             {"vehicle":"BE.NMBS.IC740","platform":"?","platforminfo":{"name":"?","normal":"1"}}]}}""")
-        assertEquals(mapOf("1819" to Perron("4", false), "2064" to Perron("11", true)), b.numbers)
+        assertEquals(mapOf("1819" to Perron("4", false), "2064" to Perron("11", true), "740" to Perron("?", false)), b.numbers)
         assertTrue(Perrons.read("""{"arrivals":{"arrival":[]}}""").numbers.isEmpty())
         // Belgische tijd, ook als je toestel elders staat.
         val u = Perrons.url("8893120", Instant.parse("2026-12-31T23:30:00Z"), true)

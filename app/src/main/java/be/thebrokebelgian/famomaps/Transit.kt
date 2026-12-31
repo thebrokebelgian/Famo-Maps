@@ -41,12 +41,12 @@ data class Halt(val name: String, val at: Point, val track: String?, val time: I
 
 class Leg(val ride: Ride, val line: String, val towards: String?, val company: String?, val color: Int, val from: Halt, val to: Halt, val stops: List<Halt>,
           val path: List<Point>, val live: Boolean, val cancelled: Boolean, val metres: Double, val alerts: List<String>, val trip: String?, val number: String? = null) {
-    fun copy(from: Halt = this.from, to: Halt = this.to) = Leg(ride, line, towards, company, color, from, to, stops, path, live, cancelled, metres, alerts, trip, number)
+    fun copy(from: Halt = this.from, to: Halt = this.to, live: Boolean = this.live, cancelled: Boolean = this.cancelled) = Leg(ride, line, towards, company, color, from, to, stops, path, live, cancelled, metres, alerts, trip, number)
     val minutes: Int get() = if (from.time != null && to.time != null) Duration.between(from.time, to.time).toMinutes().toInt() else 0
 }
 
 class Journey(val id: String, val start: Instant, val end: Instant, val transfers: Int, val legs: List<Leg>) {
-    fun copy(legs: List<Leg>) = Journey(id, start, end, transfers, legs)
+    fun copy(legs: List<Leg>, end: Instant = this.end) = Journey(id, start, end, transfers, legs)
     val minutes: Int get() = Duration.between(start, end).toMinutes().toInt()
     val rides: List<Leg> get() = legs.filter { !it.ride.onFoot }
     val live: Boolean get() = rides.any { it.live }
@@ -135,10 +135,12 @@ class Transit {
             // Het perron staat bij De Lijn ook al in de naam; één keer volstaat.
             val name = o.optString("name").let { n -> if (track != null) n.removeSuffix(" perron $track") else n }
             return Halt(name, Point(o.getDouble("lat"), o.getDouble("lon")), track, at(a) ?: at(b), planned(a) ?: planned(b), track != null && before != null && track != before, o.optBoolean("cancelled"),
-                o.text("stopId")?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("88\\d{5}").find(it)?.value })
+                nmbs(o.text("stopId")))
         }
 
         private fun line(o: JSONObject, ride: Ride) = if (ride.onFoot) "" else (o.text("displayName") ?: o.text("routeShortName") ?: o.text("tripShortName") ?: ride.label)
+        /** Stationsnummer als de halte uit de gegevens van de NMBS komt. */
+        fun nmbs(stopId: String?): String? = stopId?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("8\\d{6}").find(it)?.value }
         private fun number(o: JSONObject) = (o.text("tripShortName") ?: o.text("displayName"))?.let { Regex("\\d+").findAll(it).lastOrNull()?.value }
         private fun color(o: JSONObject, ride: Ride): Int = o.text("routeColor")?.removePrefix("#")?.toIntOrNull(16)
             // Wit en bijna wit zijn als lijn op de kaart onzichtbaar.

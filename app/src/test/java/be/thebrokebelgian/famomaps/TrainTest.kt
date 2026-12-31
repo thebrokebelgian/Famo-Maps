@@ -93,15 +93,44 @@ class TrainTest {
         assertFalse("andere dagen ongemoeid", v.on(day.plusDays(1)).first { it.line == "GV 80" }.live)
     }
 
-    @Test fun goVoltaVanDeWebsite() {
-        val v = volta; val day = LocalDate.of(2027, 1, 8)
-        v.take(day, file("govolta-8jan.html"))
-        val t = v.on(day).first { it.line == "GV 80" }
-        assertFalse(t.fixed); assertEquals("08:35", t.stops.first { it.name == "Den Haag HS" }.arrival!!.atZone(GoVolta.ZONE).toLocalTime().toString())
-        // Op een dag zonder trein toont de site de volgende rijdag: die tijden mogen we niet voor vandaag nemen.
-        val none = LocalDate.of(2027, 1, 5)
-        assertTrue(GoVolta.read(file("govolta-5jan.html"), none)!!.values.all { it.isEmpty() })
-        assertNull(GoVolta.read("<html>nieuwe opmaak</html>", day))
-        v.take(day, "<html>nieuwe opmaak</html>"); assertEquals(4, v.on(day).size)
+    @Test fun nmbsLiveViaIrail() {
+        val t = Train("x", "S53", TrainKind.LOCAL, null, "NMBS/SNCB", listOf(Stop("A", Point(51.0, 3.0), null, at("2027-01-01T10:00:00Z"), station = "8892007"), Stop("B", Point(51.0, 3.2), at("2027-01-01T10:10:00Z"), at("2027-01-01T10:11:00Z"), station = "8893120"),
+            Stop("C", Point(51.0, 3.4), at("2027-01-01T10:22:00Z"), null, station = "8894508")), listOf(Point(51.0, 3.0), Point(51.0, 3.4)), false, number = "669")
+        fun stop(id: String, a: Int, d: Int, p: String, gone: Int = 0) = """{"stationinfo":{"id":"BE.NMBS.00$id"},"arrivalDelay":"$a","departureDelay":"$d","platform":"$p","arrivalCanceled":"$gone","departureCanceled":"$gone"}"""
+        val live = Perrons.ride(t, """{"stops":{"stop":[${stop("8892007", 0, 120, "4")},${stop("8893120", 300, 240, "?")},${stop("8894508", 360, 0, "2", 1)}]}}""")!!
+        assertEquals(listOf(2, 5, 6), live.stops.map { it.delay }); assertEquals(listOf("4", null, "2"), live.stops.map { it.track })
+        assertTrue("nooit weg voor je aankomt", live.stops[1].departure!! >= live.stops[1].arrival!!)
+        assertTrue(live.live && live.cancelled && live.stops[2].skipped); assertEquals("669", live.number)
+        assertNull("andere trein", Perrons.ride(t, """{"stops":{"stop":[${stop("8800000", 0, 0, "1")}]}}"""))
+        assertEquals(7, t.late(420).stops[1].delay)
+        // Op de kaart heet een S-trein enkel naar zijn lijn: dan telt ook het uur.
+        val time = at("2027-01-01T10:10:00Z")
+        val b = Perrons.read("""{"arrivals":{"arrival":[{"time":"${time.epochSecond}","delay":"180","canceled":"0","vehicle":"BE.NMBS.S53669","vehicleinfo":{"shortname":"S53 669","number":"669","type":"S53"},"platform":"2","platforminfo":{"name":"2","normal":"1"}}]}}""")
+        assertEquals(180, b.onLine("S53", time)?.delay); assertNull(b.onLine("S53", time.plusSeconds(60))); assertNull(b.onLine("S51", time)); assertEquals(180, b.find("669", time)?.delay)
+    }
+
+    @Test fun goVoltaUitNederlandseOpenData() {
+        val v = volta; val day = LocalDate.of(2027, 1, 7)
+        val trip = TrainFeed.trip(file("govolta-rit.json"), "rit")
+        assertEquals("GV 80", trip.line); assertEquals("GoVolta", trip.company)
+        val before = v.on(day).first { it.line == "GV 80" }; v.today(before.id, trip)
+        val t = v.find(before.id)!!
+        fun Train.stop(n: String) = stops.first { it.name == n }
+        assertFalse(t.fixed); assertEquals("8", t.stop("Haarlem").track)
+        assertEquals("alle ingebouwde haltes blijven", before.stops.map { it.name }, t.stops.map { it.name })
+        assertEquals("Arras staat niet in de open data", before.stop("Arras").arrival, t.stop("Arras").arrival)
+        // Twaalf minuten te laat in Nederland, waarvan iRail er in Antwerpen nog zeven ziet.
+        v.today(before.id, trip.copy(trip.stops.map { it.copy(arrival = it.arrival?.plusSeconds(720), departure = it.departure?.plusSeconds(720)) }, live = true))
+        assertEquals(12, v.find(before.id)!!.stop("Arras").delay)
+        v.live(before.id, mapOf("Antwerpen-Centraal" to Perron("4", false, 420)))
+        val late = v.find(before.id)!!
+        assertEquals(12, late.stop("Roosendaal").delay); assertEquals(7, late.stop("Antwerpen-Centraal").delay); assertEquals(7, late.stop("Paris Gare du Nord").delay); assertEquals("4", late.stop("Antwerpen-Centraal").track)
+        // Een onmogelijke dienstregeling nemen we niet over.
+        v.today(before.id, trip.copy(trip.stops.map { if (it.name == "Roosendaal") it.copy(arrival = it.arrival!!.minusSeconds(4 * 3600)) else it }))
+        assertNull(v.find(before.id)!!.stop("Haarlem").track)
+        // Een verouderde tijd in het buitenland ook niet.
+        v.today(before.id, trip.copy(trip.stops.map { if (it.name == "Paris-Nord") it.copy(arrival = it.arrival!!.minusSeconds(1800), plannedArrival = it.plannedArrival!!.minusSeconds(1800)) else it }))
+        assertEquals("8", v.find(before.id)!!.stop("Haarlem").track); assertEquals(before.stop("Paris Gare du Nord").plannedArrival, v.find(before.id)!!.stop("Paris Gare du Nord").plannedArrival)
+        assertEquals("GV 80 en IC 80 blijven apart", 2, at("2027-01-01T10:05:00Z").let { now -> Train.unique(listOf(train("a", "GV 80"), train("20270101_10:00_be-sncb_9", "IC 80")).map { it to it.spot(now)!! }).size })
     }
 }
