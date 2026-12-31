@@ -95,13 +95,20 @@ def convert(feature):
     if not found:
         return None
     layer, zoom, props = found
-    return {"type": "Feature", "tippecanoe": {"layer": layer, "minzoom": zoom}, "properties": props, "geometry": feature["geometry"]}
+    # Het eigen `minzoom` van tippecanoe 2.49 laat bijna alles vallen. Daarom een gewoon kenmerk `z`, dat zoom_filter() gebruikt.
+    return {"type": "Feature", "tippecanoe": {"layer": layer}, "properties": {**props, "z": zoom}, "geometry": feature["geometry"]}
+
+
+def zoom_filter():
+    """Toont elk object pas vanaf zijn eigen zoom `z`."""
+    rule = ["any", ["==", "z", 5]] + [["all", ["==", "z", z], [">=", "$zoom", z]] for z in range(6, 14)]
+    return json.dumps({"*": rule})
 
 
 def test():
     def geo(kind, **tags):
         r = convert({"properties": {k.replace("_", ":") if k == "railway_ref" else k: v for k, v in tags.items()}, "geometry": {"type": kind, "coordinates": []}})
-        return r and (r["tippecanoe"]["layer"], r["tippecanoe"]["minzoom"], r["properties"])
+        return r and (r["tippecanoe"]["layer"], r["properties"].pop("z"), r["properties"])
     assert geo("LineString", railway="rail", usage="main", maxspeed="160", electrified="contact_line", voltage="3000", frequency="0", ref="50A") == \
         ("spoor", 5, {"soort": "hoofd", "kmu": 160, "volt": 3000, "hz": 0, "lijn": "50A"})
     assert geo("LineString", railway="rail", service="yard", ref="12")[2] == {"soort": "zij"}
@@ -122,6 +129,8 @@ def test():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         test()
+    elif sys.argv[1:] == ["--filter"]:
+        print(zoom_filter())
     else:
         for row in sys.stdin:
             row = row.strip("\x1e\n ")

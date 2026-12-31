@@ -58,6 +58,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     private var shown: Triple<Boolean, BaseMap, RailMode?>? = null
     private var marked: Point? = null
     private var located = false
+    private var contourTiles: ContourTiles? = null
 
     fun attach(m: MapLibreMap, start: CameraPosition) {
         map = m
@@ -65,6 +66,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         m.uiSettings.apply { isCompassEnabled = false; isLogoEnabled = false; isAttributionEnabled = false }
         m.setMaxZoomPreference(19.0)
         m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing; zoom = m.cameraPosition.zoom }
+        // Hoogtelijnen die door een weggevallen verbinding ontbraken, opnieuw proberen zodra de kaart stilstaat.
+        m.addOnCameraIdleListener {
+            val source = m.style?.takeIf { it.isFullyLoaded }?.getSourceAs<CustomGeometrySource>(CONTOURS)
+            if (source != null) contourTiles?.takeMissing()?.forEach { source.invalidateTile(it.z, it.x, it.y) }
+        }
         m.addOnMapClickListener { tap(it); true }
         m.addOnMapLongClickListener { onTap(Place("Gekozen plek", coordinates(it), it.point())); true }
         zoom = start.zoom
@@ -92,7 +98,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     }
 
     private fun contours(style: Style, dark: Boolean) {
-        style.addSource(CustomGeometrySource(CONTOURS, CustomGeometrySourceOptions().withMinZoom(10).withMaxZoom(14).withBuffer(16).withTolerance(.4f), ContourTiles(tiles)))
+        val provider = ContourTiles(tiles)
+        contourTiles = provider
+        style.addSource(CustomGeometrySource(CONTOURS, CustomGeometrySourceOptions().withMinZoom(10).withMaxZoom(14).withBuffer(16).withTolerance(.4f), provider))
         fun line(id: String, big: Boolean) = LineLayer(id, CONTOURS).withFilter(Expression.eq(Expression.get("groot"), Expression.literal(big))).withProperties(
             PropertyFactory.lineColor(MapStyle.contourColor(dark)), PropertyFactory.lineOpacity(if (big) .62f else .32f), PropertyFactory.lineWidth(if (big) 1.2f else .8f))
         style.addLayerBelow(line("hoogtelijn", false), MapStyle.ABOVE_CONTOURS)
@@ -192,6 +200,9 @@ private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
         override fun removeEldestEntry(eldest: Map.Entry<TileId, FloatArray>?) = size > 24
     }
 
+    private val missing = java.util.concurrent.ConcurrentHashMap.newKeySet<TileId>()
+    fun takeMissing(): List<TileId> = missing.toList().also { missing.removeAll(it.toSet()) }
+
     private fun heights(t: TileId): FloatArray? {
         synchronized(cache) { cache[t] }?.let { return it }
         val data = try { tiles.load(Layer.HEIGHT, t) } catch (_: java.io.IOException) { return null }
@@ -210,7 +221,7 @@ private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
         val z = minOf(zoom, 12)
         val step = 1 shl (zoom - z)
         val source = TileId(z, tile.x / step, tile.y / step)
-        if (heights(source) == null) return FeatureCollection.fromFeatures(emptyList<Feature>())
+        if (heights(source) == null) { missing += tile; return FeatureCollection.fromFeatures(emptyList<Feature>()) }
         val part = SIZE / step
         val x0 = (tile.x % step) * part; val y0 = (tile.y % step) * part
         // Twee pixels extra rondom, uit de buurtegels: één voor het vervagen, één om lijnen over de naad te laten doorlopen.

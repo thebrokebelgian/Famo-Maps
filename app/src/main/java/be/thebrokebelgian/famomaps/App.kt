@@ -383,6 +383,7 @@ private fun Settings(ui: Ui) {
         GlassCard {
             val box = remember(ui.tab) { ui.control.view() }
             val count = box?.let(Tiles::tiles) ?: 0
+            val bytes = OVERVIEW_BYTES + count * AVERAGE_BYTES
             Detail("Bewaart de gewone en de topografische kaart van wat nu in beeld is. Zoom op de kaart uit voor een groter gebied. Wat je al bekeek, blijft vanzelf ook zonder internet zichtbaar.")
             val progress = ui.download
             if (progress != null) {
@@ -392,7 +393,7 @@ private fun Settings(ui: Ui) {
             } else {
                 val fits = count in 1..MAX_TILES
                 FormButton(if (fits) "Dit gebied downloaden" else "Zoom eerst verder in", Modifier.fillMaxWidth(), primary = true, enabled = fits) { box?.let(ui::startDownload) }
-                if (fits) Detail("$count stukken, ${if (count * AVERAGE_BYTES < 1_000_000) "" else "ongeveer "}${size(count * AVERAGE_BYTES)}. Hou de app open tijdens het downloaden.")
+                if (fits) Detail("$count stukken, ongeveer ${size(bytes)}. Hou de app open tijdens het downloaden.")
                 if (ui.used.first > 0) FormButton("Gedownloade gebieden wissen", Modifier.fillMaxWidth()) {
                     overlay.show { ConfirmModal("Gebieden wissen?", "Je kan ze later opnieuw downloaden.", "Wissen", overlay::close) { ui.clearOffline() } }
                 }
@@ -410,6 +411,8 @@ private fun Settings(ui: Ui) {
 /** Genoeg voor ongeveer heel België in één keer. */
 private const val MAX_TILES = 45_000
 private const val AVERAGE_BYTES = 22_000L
+/** Overzichtstegels en lettertypes, nodig voor elk gebied. */
+private const val OVERVIEW_BYTES = 6_000_000L
 
 @Composable
 private fun SourcesModal(onClose: () -> Unit) {

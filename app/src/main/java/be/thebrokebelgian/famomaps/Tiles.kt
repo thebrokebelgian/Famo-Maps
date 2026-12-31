@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,8 +57,20 @@ class TileStore(context: Context) : SQLiteOpenHelper(context, "tegels.db", null,
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
 
-    fun get(key: String): Saved? = readableDatabase.rawQuery("SELECT inhoud, tijd FROM tegel WHERE sleutel = ?", arrayOf(key)).use {
-        if (it.moveToFirst()) Saved(it.getBlob(0), it.getLong(1)) else null
+    /** Leest in stukken: Android weigert rijen boven 2 MB, en overzichtstegels komen daar dicht bij. */
+    fun get(key: String): Saved? {
+        val db = readableDatabase
+        val (size, time) = db.rawQuery("SELECT grootte, tijd FROM tegel WHERE sleutel = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getInt(0) to it.getLong(1) else return null }
+        val data = ByteArray(size)
+        var at = 0
+        while (at < size) db.rawQuery("SELECT substr(inhoud, ${at + 1}, $PART) FROM tegel WHERE sleutel = ?", arrayOf(key)).use {
+            val part = if (it.moveToFirst()) it.getBlob(0) else null
+            // Intussen gewist of vervangen: dan hebben we niets bruikbaars.
+            if (part == null || part.isEmpty() || at + part.size > size) return null
+            part.copyInto(data, at)
+            at += part.size
+        }
+        return Saved(data, time)
     }
     fun put(key: String, data: ByteArray, keep: Boolean) {
         val db = writableDatabase
@@ -86,6 +100,8 @@ class TileStore(context: Context) : SQLiteOpenHelper(context, "tegels.db", null,
         }
     }
     fun clear(kept: Boolean) { writableDatabase.delete("tegel", "bewaard = ?", arrayOf(if (kept) "1" else "0")); writableDatabase.execSQL("VACUUM") }
+
+    private companion object { const val PART = 1_000_000 }
 }
 
 class Tiles(private val store: TileStore) : Interceptor {
@@ -93,6 +109,7 @@ class Tiles(private val store: TileStore) : Interceptor {
         .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 12 }).build()
     /** OpenFreeMap zet de datum van de kaart in het adres; dat adres vragen we dus eerst op. */
     @Volatile private var baseUrl: String? = null
+    @Volatile private var pausedUntil = 0L
 
     /** Client voor de kaart: adressen op [HOST] beantwoordt hij zelf, offline als het moet. */
     val client: OkHttpClient = net.newBuilder().addInterceptor(this).build()
@@ -126,13 +143,20 @@ class Tiles(private val store: TileStore) : Interceptor {
             if (keep) store.keep(key)
             return old.data
         }
+        // Net gebleken dat er geen verbinding is: niet elke tegel opnieuw laten wachten.
+        if (System.currentTimeMillis() < pausedUntil) return old?.data ?: throw InterruptedIOException("Geen verbinding")
         return try { fetchTwice(url()).also { store.put(key, it, keep) } }
             // MapLibre probeert enkel een onderbroken verzoek later opnieuw; elke andere fout zou de tegel voorgoed leeg laten.
             catch (e: IOException) { old?.data ?: throw InterruptedIOException(e.message).apply { initCause(e) } }
     }
 
     /** Een hergebruikte verbinding kan intussen verbroken zijn: dan helpt één nieuwe poging. */
-    private fun fetchTwice(url: String): ByteArray = try { fetch(url) } catch (_: IOException) { fetch(url) }
+    private fun fetchTwice(url: String): ByteArray = try { fetch(url) } catch (_: IOException) {
+        try { fetch(url) } catch (e: IOException) {
+            if (e is UnknownHostException || e is SocketException) pausedUntil = System.currentTimeMillis() + 5000
+            throw e
+        }
+    }
 
     private fun fetch(url: String): ByteArray =
         net.newCall(Request.Builder().url(url).header("User-Agent", AGENT).build()).execute().use { r ->
@@ -170,7 +194,7 @@ class Tiles(private val store: TileStore) : Interceptor {
     /** Haalt kaart en hoogte van een gebied op. Wat er al is, wordt niet opnieuw gedownload: hervatten kan dus altijd. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun download(box: Box): Flow<Progress> {
-        val jobs = OFFLINE.asSequence().flatMap { (layer, zooms) -> zooms.asSequence().flatMap { z -> Geo.tiles(box, z).map { layer to it } } }
+        val jobs = OFFLINE.asSequence().flatMap { (layer, zooms) -> zooms.asSequence().flatMap { z -> Geo.tiles(area(layer, box, z), z).map { layer to it } } }
         return flow {
             keepFonts()
             val total = tiles(box)
@@ -197,6 +221,8 @@ class Tiles(private val store: TileStore) : Interceptor {
         private val FONT_RANGES = listOf("0-255.pbf", "256-511.pbf", "8192-8447.pbf")
         /** Luchtfoto's zijn te zwaar en niet bedoeld om in bulk op te halen; die blijven beperkt tot de cache. Het spoor zit al in de app. */
         private val OFFLINE = listOf(Layer.BASE to 0..14, Layer.HEIGHT to 8..12)
-        fun tiles(box: Box): Int = OFFLINE.sumOf { (_, zooms) -> Geo.count(box, zooms) }
+        /** Hoogtelijnen lopen door in de buurtegels, dus daarvan nemen we één rij extra mee. */
+        private fun area(layer: Layer, box: Box, z: Int): Box = if (layer != Layer.HEIGHT) box else (360.0 / (1 shl z)).let { Box(box.south - it, box.west - it, box.north + it, box.east + it) }
+        fun tiles(box: Box): Int = OFFLINE.sumOf { (layer, zooms) -> zooms.sumOf { Geo.count(area(layer, box, it), it..it) } }
     }
 }
