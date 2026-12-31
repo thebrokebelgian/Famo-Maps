@@ -8,13 +8,13 @@ enum class RailMode(val label: String) { INFRA("Infrastructuur"), SPEED("Snelhei
 
 /** Kleuren van de kaart, naar het huidige palet van Google Maps: grijsblauwe wegen, turkoois water, muntgroene parken. */
 private class Ink(
-    val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String,
+    val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String, val stream: String,
     val building: String, val wall: String, val casing: String, val minor: String, val mid: String, val big: String, val motorway: String,
     val path: String, val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
 )
-private val night = Ink("#212B36", "#263140", "#17392F", "#15352B", "#1E3532", "#0B2E42", "#2B3745", "#354253", "#1A222D",
+private val night = Ink("#212B36", "#263140", "#17392F", "#15352B", "#1E3532", "#0B2E42", "#2F7596", "#2B3745", "#354253", "#1A222D",
     "#3A4858", "#4A5B6E", "#5D7389", "#7390AE", "#7F958B", "#4FB57C", "#8794A2", "#C3CDD7", "#F1F3F4", "#1A222D", "#7CC0DA", "#B5A583")
-private val day = Ink("#F8F7F7", "#F1F2F5", "#D3F8E2", "#C4F0D6", "#E6F8ED", "#90DAEE", "#E8E9ED", "#D7DAE0", "#C2CDD8",
+private val day = Ink("#F8F7F7", "#F1F2F5", "#D3F8E2", "#C4F0D6", "#E6F8ED", "#90DAEE", "#6CC9E3", "#E8E9ED", "#D7DAE0", "#C2CDD8",
     "#DDE4EB", "#C6D2DD", "#A9BCCF", "#8AA4BF", "#8FA39A", "#1E8E5A", "#98A3AE", "#4B5763", "#1E2226", "#FFFFFF", "#1C6E86", "#A08A66")
 
 /**
@@ -96,9 +96,10 @@ object MapStyle {
                 "hillshade-highlight-color" to if (dark) "#5A6E84" else "#FFFFFF", "hillshade-accent-color" to if (dark) "#121A24" else "#A3B1BF")
         }
         fill("water", "water", ink.water, arr("!=", arr("get", "brunnel"), "tunnel"))
+        // Rivieren hebben al een vlak; hun middellijn krijgt dezelfde kleur en valt zo weg. Beken moeten wel opvallen.
         out += layer("beek", "line", Layer.BASE.id, "waterway", arr("!=", arr("get", "brunnel"), "tunnel"), 9.0) {
             layout("line-cap" to "round")
-            paint("line-color" to ink.water, "line-width" to zoom(1.4, 9 to .5, 13 to 1.2, 16 to 3.0))
+            paint("line-color" to arr("match", arr("get", "class"), arr("river", "canal"), ink.water, ink.stream), "line-width" to zoom(1.4, 9 to .5, 13 to 1.2, 16 to 3.0))
         }
         out += layer("gebouw", "fill", Layer.BASE.id, "building", null, 13.5) { paint("fill-color" to ink.building, "fill-outline-color" to ink.wall) }
     }

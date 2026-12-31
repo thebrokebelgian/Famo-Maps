@@ -175,10 +175,22 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         component.isLocationComponentEnabled = true
         component.renderMode = RenderMode.COMPASS
         component.addOnCameraTrackingChangedListener(tracking)
-        val close = (map?.cameraPosition?.zoom ?: 0.0) < 14
         component.setCameraMode(when (follow) { Follow.OFF -> CameraMode.NONE; Follow.NORTH -> CameraMode.TRACKING_GPS_NORTH; Follow.HEADING -> CameraMode.TRACKING_COMPASS },
-            700, if (close && follow != Follow.OFF) 15.5 else null, null, null, null)
+            700, null, null, null, null)
+        if (follow != Follow.OFF) zoomToPosition(40)
     }
+    /** Zoomt in zodra er een positie is. Een gps die net aanstaat, heeft daar soms wat tijd voor nodig. */
+    private fun zoomToPosition(tries: Int) {
+        val m = map ?: return
+        if (follow == Follow.OFF || tries == 0 || m.cameraPosition.zoom >= 14) return
+        handler.postDelayed({
+            val found = position() != null
+            if (found && follow != Follow.OFF) map?.locationComponent?.zoomWhileTracking(15.5, 900)
+            // MapLibre negeert het zoomen tijdens een overgang: nog enkele keren proberen, dan is het goed geweest.
+            zoomToPosition(if (found) minOf(tries - 1, 3) else tries - 1)
+        }, 1200)
+    }
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val tracking = object : OnCameraTrackingChangedListener {
         override fun onCameraTrackingDismissed() { follow = Follow.OFF }
         override fun onCameraTrackingChanged(mode: Int) = Unit
