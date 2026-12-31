@@ -35,14 +35,43 @@ jobs:
           path: app/src/main/assets/spoor.pmtiles
           compression-level: 0
           retention-days: 7
+  knopen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Maand voor de cache
+        id: maand
+        run: echo "nu=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: |
+            app/src/main/assets/knopen.bin
+            app/src/main/assets/knopen.pmtiles
+          key: knopen-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/knopen.*') }}
+      - run: python3 tools/knopen.py --test
+      - name: Fietsknooppunten halen uit OpenStreetMap
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool tippecanoe python3-pyosmium
+          tools/knopen.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knopen
+          path: app/src/main/assets/knopen.*
+          retention-days: 7
   build:
-    needs: spoor
+    needs: [spoor, knopen]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: spoorkaart
+          path: app/src/main/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: knopen
           path: app/src/main/assets
       - uses: actions/setup-java@v5
         with:
@@ -76,5 +105,5 @@ jobs:
       - run: |
           mv FamoMaps-debug/app-debug.apk FamoMaps.apk
           gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Testversie" --notes ""
-          gh release upload test FamoMaps.apk spoorkaart/spoor.pmtiles --clobber
+          gh release upload test FamoMaps.apk spoorkaart/spoor.pmtiles knopen/knopen.bin knopen/knopen.pmtiles --clobber
           gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren."
