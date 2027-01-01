@@ -23,13 +23,18 @@ P
 }
 adb shell "run-as $P mkdir -p shared_prefs"
 adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < tools/proef.xml
-adb logcat -c
+for _ in $(seq 40); do adb shell ping -c1 -W2 tiles.openfreemap.org >/dev/null 2>&1 && break; sleep 2; done; echo "netwerk: $(date +%T)"
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 40; adb shell am force-stop $P
+adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < tools/proef.xml
+adb logcat -G 16M; adb logcat -c
 adb shell am start -W -n $P/.MainActivity | tail -3
-sleep 45; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
+sleep 40; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
 foto start
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
 tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
-tik 162 484; sleep 3; foto tik; sleep 12; foto later
+V=$(adb shell pidof $P)
+for n in 1 2 3; do tik 162 484; sleep 5; [ "$(adb shell pidof $P)" = "$V" ] || { echo "gecrasht na tik $n"; break; }; adb logcat -d | grep "WebViewFactory($V)\|WebViewFactory( $V)\|$V .*WebViewFactory" && break; sleep 5; done
+foto tik; sleep 20; foto later
 echo "na tik: $(adb shell pidof $P)"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
