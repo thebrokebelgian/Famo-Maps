@@ -18,17 +18,29 @@ jobs:
       - name: Maand voor de cache
         id: maand
         run: echo "nu=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: cache
         with:
           path: app/src/main/assets/spoor.pmtiles
           key: spoor-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/spoor.*') }}
+          # Nog geen kaart van deze maand: dan ligt die van vorige maand klaar als reserve.
+          restore-keys: spoor-
       - run: python3 tools/spoor.py --test
       - name: Spoorkaart bouwen uit OpenStreetMap
+        id: bouw
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq osmium-tool tippecanoe
-          tools/spoor.sh
+          # Geofabrik is soms even onbereikbaar: telkens een minuut wachten en opnieuw proberen.
+          printf 'retry-connrefused\nretry-all-errors\nretry-delay = 60\n' > ~/.curlrc
+          if tools/spoor.sh; then echo "nieuw=ja" >> "$GITHUB_OUTPUT"
+          elif [ -s app/src/main/assets/spoor.pmtiles ]; then echo "::warning::Spoorkaart bouwen lukte niet; die van vorige maand blijft in gebruik."
+          else exit 1; fi
+      - uses: actions/cache/save@v4
+        if: steps.bouw.outputs.nieuw == 'ja'
+        with:
+          path: app/src/main/assets/spoor.pmtiles
+          key: spoor-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/spoor.*') }}
       - uses: actions/upload-artifact@v4
         with:
           name: spoorkaart
@@ -42,19 +54,33 @@ jobs:
       - name: Maand voor de cache
         id: maand
         run: echo "nu=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: cache
         with:
           path: |
             app/src/main/assets/knopen.bin
             app/src/main/assets/knopen.pmtiles
           key: knopen-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/knopen.*') }}
+          # Nog geen kaart van deze maand: dan ligt die van vorige maand klaar als reserve.
+          restore-keys: knopen-
       - run: python3 tools/knopen.py --test
       - name: Fietsknooppunten halen uit OpenStreetMap
+        id: bouw
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq osmium-tool tippecanoe python3-pyosmium
-          tools/knopen.sh
+          # Geofabrik is soms even onbereikbaar: telkens een minuut wachten en opnieuw proberen.
+          printf 'retry-connrefused\nretry-all-errors\nretry-delay = 60\n' > ~/.curlrc
+          if tools/knopen.sh; then echo "nieuw=ja" >> "$GITHUB_OUTPUT"
+          elif [ -s app/src/main/assets/knopen.bin ]; then echo "::warning::Knooppunten bouwen lukte niet; die van vorige maand blijft in gebruik."
+          else exit 1; fi
+      - uses: actions/cache/save@v4
+        if: steps.bouw.outputs.nieuw == 'ja'
+        with:
+          path: |
+            app/src/main/assets/knopen.bin
+            app/src/main/assets/knopen.pmtiles
+          key: knopen-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/knopen.*') }}
       - uses: actions/upload-artifact@v4
         with:
           name: knopen
