@@ -174,8 +174,9 @@ class Transit {
             if (x == null || y == null || Duration.between(x, y).abs().seconds > 60) return false
             // Bussen in twee richtingen heten hetzelfde en vertrekken soms op dezelfde minuut: daar telt de bestemming volledig.
             if (a.ride != Ride.TRAIN) return a.line == b.line && a.towards == b.towards && a.halt.at == b.halt.at
-            if (a.number != null && a.number == b.number) return true
-            fun kind(d: Departure) = d.line.substringBefore(" ").replace(Regex("\\s"), "")
+            fun kind(d: Departure) = d.line.substringBefore(" ")
+            // "RB61" is een lijn, geen treinnummer: beide richtingen heten zo.
+            if (a.number != null && a.number == b.number && !kind(a).endsWith(a.number) && !kind(b).endsWith(a.number)) return true
             return kind(a) == kind(b) && (a.towards.isEmpty() || b.towards.isEmpty() || words(a.towards).any { it in words(b.towards) })
         }
         private val VAGUE = setOf("station", "hbf", "bhf", "centraal", "central", "gare", "noord", "zuid", "nord", "sud", "ost", "west", "bahnhof", "saint", "sint", "bad", "den", "de", "la", "le", "ns")

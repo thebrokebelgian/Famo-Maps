@@ -117,6 +117,11 @@ class Store(context: Context) {
     var googleTab: GoogleTab
         get() = read("zaaktab", GoogleTab.HOURS)
         set(v) = prefs.edit().putString("zaaktab", v.name).apply()
+    /** Staat op waar zolang het venster van Google open is. Is dat bij de start nog zo, dan stopte de app erdoor. Meteen weggeschreven, niet later. */
+    var googleOpen: Boolean
+        get() = prefs.getBoolean("google-open", false)
+        @android.annotation.SuppressLint("ApplySharedPref")
+        set(v) { prefs.edit().putBoolean("google-open", v).commit() }
     /** Google ziet welke zaak je opent; wie dat niet wil, zet dit uit. */
     var reviews: Boolean
         get() = prefs.getBoolean("reviews", true)

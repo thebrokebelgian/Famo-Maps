@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        ui.leave()
         ui.rememberView()
     }
 
@@ -77,6 +78,10 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun showReviews(on: Boolean) { reviews = on; store.reviews = on }
     var googleTab by mutableStateOf(store.googleTab); private set
     fun pick(t: GoogleTab) { googleTab = t; store.googleTab = t }
+    /** Wie de app verlaat terwijl Google openstaat, heeft geen crash gehad. */
+    fun leave() { if (store.googleOpen) store.googleOpen = false }
+    /** Stopte de app de vorige keer met het venster van Google open? Dan zetten we het uit. */
+    fun googleTrouble(): Boolean = store.googleOpen.also { if (it) { store.googleOpen = false; showReviews(false) } }
     val infos = PlaceInfos()
     fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }
 

@@ -33,10 +33,10 @@ tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
 begin() { adb shell am force-stop $P; adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < "$1"; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 22; V=$(adb shell pidof $P); }
 leeft() { [ "$(adb shell pidof $P)" = "$V" ] && echo "STAP $1: in orde" || echo "STAP $1: GECRASHT"; }
 sed 's/<map>/<map><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/zonder.xml
-begin /tmp/zonder.xml; tik 162 484; sleep 9; foto osm; leeft "gegevens uit OSM"
-begin /tmp/zonder.xml; tik 282 310; sleep 9; foto osm2; leeft "tweede zaak"
-begin tools/proef.xml; tik 162 484; sleep 25; tik 745 447; tik 305 447; sleep 6; foto reviews; leeft "reviews"
-tik 310 331; sleep 4; foto groot; leeft "groter"
+for n in 1 2; do
+  begin tools/proef.xml; tik 162 484; sleep 25; foto uren$n; leeft "uren $n"; tik 745 447; tik 305 447; sleep 10; foto reviews$n; leeft "reviews $n"
+  tik 310 331; sleep 4; foto groot$n; leeft "groter $n"; tik 370 331; sleep 2; leeft "sluiten $n"
+done
 begin tools/proef.xml; tik 390 148; sleep 5; foto lagen; leeft "lagen"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90

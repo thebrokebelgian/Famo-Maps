@@ -74,7 +74,11 @@ fun FamoApp(ui: Ui) {
     val dark = isDark
     val overlay = remember { Overlay() }
     val app = LocalContext.current
-    LaunchedEffect(Unit) { Crash.take(app)?.let { text -> overlay.show { CrashModal(text, overlay::close) } } }
+    LaunchedEffect(Unit) {
+        val text = Crash.take(app)
+        if (ui.googleTrouble()) overlay.show { LiquidModal("Google staat uit", overlay::close, dismiss = "Begrepen") { Text("De app stopte terwijl een zaak van Google openstond. Daarom komen de gegevens nu enkel uit OpenStreetMap. Je kan Google terug aanzetten bij Instellingen.") } }
+        else if (text != null) overlay.show { CrashModal(text, overlay::close) }
+    }
     val content = rememberLayerBackdrop()
     val scene = rememberLayerBackdrop()
     var searching by remember { mutableStateOf(false) }

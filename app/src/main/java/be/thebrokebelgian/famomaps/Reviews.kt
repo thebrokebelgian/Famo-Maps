@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.util.Locale
 
 enum class GoogleTab(val label: String) { HOURS("Openingsuren"), REVIEWS("Reviews") }
@@ -57,6 +60,7 @@ private class ReviewPage(context: Context, url: String, private var tab: GoogleT
 
     init {
         // Zonder WebView op het toestel zijn er geen reviews, maar de rest van de app werkt gewoon.
+        Store(context).googleOpen = true
         try { web = make(context, ready, fail).also { addView(it, ViewGroup.LayoutParams(inner, inner)); it.loadUrl(url) } } catch (_: RuntimeException) { post(fail) }
     }
 
@@ -64,6 +68,10 @@ private class ReviewPage(context: Context, url: String, private var tab: GoogleT
     private fun make(context: Context, ready: () -> Unit, fail: () -> Unit) = WebView(context).apply {
         // Onzichtbaar tot er iets staat: een leeg venster is op sommige toestellen zwart.
         alpha = 0f
+        // Google tekent naast het paneel een eigen 3D-kaart. Samen met onze kaart is dat voor sommige toestellen te veel: dan stopt de hele app.
+        // We tonen die kaart toch niet, dus zonder WebGL en zonder grafische chip.
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(this, NO_WEBGL, setOf("https://*.google.com", "https://*.google.be"))
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
@@ -99,9 +107,10 @@ private class ReviewPage(context: Context, url: String, private var tab: GoogleT
     /** Springt op de pagina naar een onderdeel, zoals je er zelf naartoe zou tikken of scrollen. */
     fun show(t: GoogleTab) { if (t != tab) { tab = t; web?.evaluateJavascript(go(t), null) } }
 
-    fun close() { web?.let { web = null; removeView(it); it.destroy() } }
+    fun close() { Store(context).googleOpen = false; web?.let { web = null; removeView(it); it.destroy() } }
 
     private companion object {
+        const val NO_WEBGL = "(function(){var g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t){return /webgl/.test(t)?null:g.apply(this,arguments)}})()"
         // Google bouwt de pagina stap voor stap op, dus we proberen het vijftien seconden lang.
         fun go(t: GoogleTab) = "(function(w){clearInterval(window.famo);var n=0;window.famo=setInterval(function(){" +
             "var tabs=Array.from(document.querySelectorAll('[role=tab]')),tab=function(r){return tabs.find(function(e){return r.test(e.getAttribute('aria-label')||e.textContent.trim())})};" +
