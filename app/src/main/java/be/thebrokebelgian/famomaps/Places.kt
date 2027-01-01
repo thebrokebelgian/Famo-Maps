@@ -31,6 +31,8 @@ object Kinds {
         "library" to "Bibliotheek", "attraction" to "Bezienswaardigheid", "castle" to "Kasteel", "stadium" to "Stadion", "swimming_pool" to "Zwembad", "sports_centre" to "Sportcentrum", "zoo" to "Dierentuin", "theme_park" to "Pretpark", "escape_game" to "Escaperoom", "golf" to "Golfterrein")
     private val rated = firms.values.toSet()
     fun rated(detail: String) = detail.substringBefore(",") in rated
+    /** Plekken waar OpenStreetMap vaak meer over weet, zoals openingsuren. Een stad, straat of halte hoort daar niet bij. */
+    fun known(detail: String) = rated(detail) || detail.substringBefore(",") in listOf("School", "Universiteit", "Park", "Gebedshuis", "Fietsverhuur", "Parking", "Toilet", "Post")
     private val names = mapOf(
         "station" to "Station", "halt" to "Halte", "tram_stop" to "Tramhalte", "bus_stop" to "Bushalte", "yard" to "Rangeerstation", "junction" to "Aansluiting",
         "city" to "Stad", "town" to "Stad", "village" to "Dorp", "hamlet" to "Gehucht", "suburb" to "Wijk", "neighbourhood" to "Buurt", "quarter" to "Wijk",
@@ -126,6 +128,10 @@ class Store(context: Context) {
     var speak: Boolean
         get() = prefs.getBoolean("spreken", true)
         set(v) = prefs.edit().putBoolean("spreken", v).apply()
+    /** Google ziet welke zaak je opent; wie dat niet wil, zet de reviews uit. */
+    var reviews: Boolean
+        get() = prefs.getBoolean("reviews", true)
+        set(v) = prefs.edit().putBoolean("reviews", v).apply()
     var travel: Travel
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()

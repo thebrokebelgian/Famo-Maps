@@ -356,6 +356,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val m = map ?: return
         m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
     }
+    /** Schuift de kaart zo dat een plek boven het paneel onderaan te zien blijft. */
+    fun reveal(at: Point) {
+        val m = map ?: return
+        val spot = m.projection.toScreenLocation(LatLng(at.lat, at.lon))
+        if (spot.y in m.height * .10f..m.height * .30f) return
+        stopFollowing()
+        m.easeCamera(CameraUpdateFactory.newLatLng(m.projection.fromScreenLocation(PointF(m.width / 2f, m.height / 2f + spot.y - m.height * .22f))), 400)
+    }
     fun stopFollowing() { if (follow != Follow.OFF) { follow = Follow.OFF; if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
 
     @SuppressLint("MissingPermission")

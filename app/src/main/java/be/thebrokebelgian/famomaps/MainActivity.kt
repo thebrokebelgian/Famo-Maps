@@ -72,6 +72,9 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v }
     var spots by mutableStateOf(store.spots); private set
     fun pickSpots(v: Pick<Venue>) { spots = v; store.spots = v }
+    var reviews by mutableStateOf(store.reviews); private set
+    fun showReviews(on: Boolean) { reviews = on; store.reviews = on }
+    val infos = PlaceInfos()
     fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }
 
     private val perrons = Perrons()

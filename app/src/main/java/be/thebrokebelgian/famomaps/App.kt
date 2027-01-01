@@ -187,7 +187,7 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
             // De laatste plek blijft staan zolang de kaart wegschuift.
             var last by remember { mutableStateOf(ui.selected) }
             ui.selected?.let { last = it }
-            last?.let { PlaceCard(ui, it) }
+            last?.let { key(it.name, it.at) { PlaceCard(ui, it) } }
         }
         AnimatedVisibility(ui.tracker.chosen != null, enter = fadeIn() + slideInVertically(tween(360, easing = Drawer)) { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
             var last by remember { mutableStateOf(ui.tracker.chosen) }
@@ -284,29 +284,68 @@ private fun Sources(ui: Ui) {
 private fun PlaceCard(ui: Ui, p: Place) {
     val here = remember(p) { ui.control.position() }
     val saved = ui.places.any { it.id == p.id && p.id != 0L }
+    val reviews = ui.reviews && Kinds.rated(p.detail)
+    var big by remember { mutableStateOf(false) }
+    val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    // Even wachten: springt de kaart naar deze plek, dan eerst dat.
+    LaunchedEffect(Unit) { if (Kinds.known(p.detail)) { delay(500); ui.control.reveal(p.at) } }
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Detail(listOfNotNull(p.detail.ifEmpty { null }, here?.let { "op " + distance(Geo.metres(it, p.at)) }).joinToString(", "))
             }
+            if (reviews) Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { big = !big }.semantics { contentDescription = if (big) "Reviews kleiner" else "Reviews groter" }, contentAlignment = Alignment.Center) { Box(Modifier.rotate(if (big) 180f else 0f)) { Icon(Glyph.GROW, 20.dp) } }
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.select(null) }.semantics { contentDescription = "Sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
         }
         if (isStop(p)) { val overlay = LocalOverlay.current; FormButton("Vertrektijden", Modifier.fillMaxWidth()) { overlay.show { DeparturesModal(ui, p, overlay::close) } } }
-        if (Kinds.rated(p.detail)) { val context = LocalContext.current; FormButton("Reviews op Google Maps", Modifier.fillMaxWidth()) { if (!openReviews(context, p)) ui.say("Geen app gevonden om Google Maps te openen.") } }
+        if (Kinds.known(p.detail)) PlaceDetails(ui, p)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton(if (saved) "Vergeten" else "Bewaren", Modifier.weight(1f)) { ui.toggleSaved(p) }
             FormButton("Route", Modifier.weight(1f), primary = true) { ui.planTo(p) }
         }
+        if (reviews) GoogleReviews(p, Modifier.fillMaxWidth().height(height * if (big) .58f else .36f))
     }
 }
 
-/** Zoekt de zaak in Google Maps, rond de plek waar ze ligt. Zonder die app in de browser. */
-private fun openReviews(context: android.content.Context, p: Place): Boolean {
-    val name = android.net.Uri.encode(p.name)
-    val at = "%.6f,%.6f".format(java.util.Locale.ROOT, p.at.lat, p.at.lon)
-    fun open(uri: String, app: String?) = try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).setPackage(app)); true } catch (_: android.content.ActivityNotFoundException) { false }
-    return open("geo:$at?z=18&q=$name", "com.google.android.apps.maps") || open("https://www.google.com/maps/search/$name/@$at,18z", null)
+/** Openingsuren, adres, telefoon en website uit OpenStreetMap. */
+@Composable
+private fun PlaceDetails(ui: Ui, p: Place) {
+    val context = LocalContext.current
+    var info by remember { mutableStateOf<PlaceInfo?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var week by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { info = ui.infos.of(p); busy = false }
+    val i = info
+    if (busy) { Detail("Gegevens ophalen"); return }
+    if (i == null || i.isEmpty) { Detail("OpenStreetMap heeft geen openingsuren of contactgegevens van deze plek."); return }
+    fun open(uri: String) { if (!openLink(context, uri)) ui.say("Geen app gevonden om dit te openen.") }
+    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+        i.hours?.let { text ->
+            val hours = remember(text) { OpeningHours.read(text) }
+            if (hours == null) InfoRow(Glyph.CLOCK, text)
+            else {
+                val now = hours.now(java.time.LocalDateTime.now()) { OpeningHours.feast(it, i.country) }
+                InfoRow(Glyph.CLOCK, now.text, if (now.open) MaterialTheme.colorScheme.primary else late, if (week) "Openingsuren verbergen" else "Alle openingsuren tonen") { week = !week }
+                if (week) Column(Modifier.padding(start = 32.dp, bottom = 6.dp)) {
+                    hours.lines().forEach { (day, times) -> Row { Text(day.replaceFirstChar { it.uppercase() }, Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(times, style = MaterialTheme.typography.bodyMedium) } }
+                }
+            }
+        }
+        i.address?.let { InfoRow(Glyph.PIN, it) }
+        i.phone?.let { InfoRow(Glyph.PHONE, it, MaterialTheme.colorScheme.primary, "Bellen") { open("tel:" + it.filter { c -> c.isDigit() || c == '+' }) } }
+        i.site?.let { InfoRow(Glyph.GLOBE, it.substringAfter("://").removePrefix("www.").removeSuffix("/"), MaterialTheme.colorScheme.primary, "Website openen") { open(it) } }
+        if (i.extras.isNotEmpty()) InfoRow(Glyph.INFO, i.extras.joinToString(", "))
+    }
+}
+
+@Composable
+private fun InfoRow(glyph: Glyph, text: String, color: Color = MaterialTheme.colorScheme.onSurface, action: String? = null, onClick: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).then(if (action != null) Modifier.clickable(onClickLabel = action, role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(glyph, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -458,6 +497,8 @@ private fun Settings(ui: Ui) {
                 ui.choose(when (it) { "Donker" -> ThemeChoice.DARK; "Licht" -> ThemeChoice.LIGHT; else -> ThemeChoice.SYSTEM })
             }
         }
+        SectionTitle("Zaken")
+        GlassCard { ToggleRow("Reviews van Google tonen", ui.reviews, "Google ziet dan welke zaak je opent", framed = false, onChange = ui::showReviews) }
         SectionTitle("Stem")
         VoiceCard(ui)
         SectionTitle("Offline routes")
@@ -486,7 +527,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staan de reviews aan, dan opent ook de pagina van Google Maps over die zaak. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -504,6 +545,8 @@ private fun SourcesModal(onClose: () -> Unit) {
     LiquidModal("Bronnen", onClose, dismiss = "Sluiten") {
         listOf(
             Triple("OpenStreetMap", "Kaartgegevens, spoor, fietsknooppunten, lijnen en haltes, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
+            Triple("Nominatim", "Openingsuren en contactgegevens van zaken uit OpenStreetMap, ODbL", "https://operations.osmfoundation.org/policies/nominatim/"),
+            Triple("Google Maps", "Reviews, getoond op de pagina van Google zelf", "https://www.google.com/maps"),
             Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
             Triple("MapTiler en OSM Bright", "Kleuren van de kaart, CC BY 4.0", "https://github.com/openmaptiles/osm-bright-gl-style"),
             Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),

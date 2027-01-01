@@ -1,0 +1,74 @@
+package be.thebrokebelgian.famomaps
+
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** Wat OpenStreetMap over een plek weet. [hours] is de tekst zoals ze daar staat. */
+data class PlaceInfo(val hours: String?, val phone: String?, val site: String?, val address: String?, val extras: List<String>, val country: String?) {
+    val isEmpty: Boolean get() = hours == null && phone == null && site == null && address == null && extras.isEmpty()
+
+    companion object {
+        private val CUISINES = mapOf("pizza" to "Pizza", "italian" to "Italiaans", "burger" to "Burgers", "friture" to "Frituur", "chinese" to "Chinees", "japanese" to "Japans", "sushi" to "Sushi", "thai" to "Thais", "indian" to "Indisch", "greek" to "Grieks",
+            "turkish" to "Turks", "kebab" to "Kebab", "french" to "Frans", "belgian" to "Belgisch", "regional" to "Streekkeuken", "vietnamese" to "Vietnamees", "mexican" to "Mexicaans", "spanish" to "Spaans", "tapas" to "Tapas", "lebanese" to "Libanees",
+            "sandwich" to "Broodjes", "coffee_shop" to "Koffie", "ice_cream" to "IJs", "asian" to "Aziatisch", "seafood" to "Vis", "steak_house" to "Steak", "grill" to "Grill", "moroccan" to "Marokkaans", "ethiopian" to "Ethiopisch", "pancake" to "Pannenkoeken")
+
+        /** Zoekt in het antwoord van Nominatim de plek die zo heet en het dichtst bij [at] ligt. */
+        fun read(json: String, name: String, at: Point): PlaceInfo? {
+            val all = JSONArray(json).let { a -> (0 until a.length()).map(a::getJSONObject) }
+            val o = all.map { it to Geo.metres(at, Point(it.getDouble("lat"), it.getDouble("lon"))) }
+                .filter { (o, d) -> d < 200 && o.text("name")?.let { Transit.sameStop(it, name) } == true }.minByOrNull { it.second }?.first ?: return null
+            val t = o.optJSONObject("extratags") ?: JSONObject()
+            fun tag(vararg keys: String) = keys.firstNotNullOfOrNull { t.text(it) }
+            val a = o.optJSONObject("address") ?: JSONObject()
+            val street = a.text("road")?.let { r -> listOfNotNull(r, a.text("house_number")).joinToString(" ") }
+            val town = listOf("city", "town", "village", "municipality").firstNotNullOfOrNull { a.text(it) }
+            val extras = t.text("cuisine")?.split(";")?.mapNotNull { CUISINES[it.trim()] }.orEmpty().take(3) + listOfNotNull(
+                "Terras".takeIf { t.text("outdoor_seating") !in listOf(null, "no") }, "Afhalen".takeIf { t.text("takeaway") in listOf("yes", "only") }, "Levert aan huis".takeIf { t.text("delivery") == "yes" },
+                "Vegetarisch".takeIf { t.text("diet:vegetarian") in listOf("yes", "only") }, "Rolstoeltoegankelijk".takeIf { t.text("wheelchair") == "yes" }, "Beperkt rolstoeltoegankelijk".takeIf { t.text("wheelchair") == "limited" })
+            return PlaceInfo(tag("opening_hours"), tag("phone", "contact:phone", "contact:mobile")?.substringBefore(";")?.trim(),
+                tag("website", "contact:website", "url")?.substringBefore(";")?.trim()?.let { if ("://" in it) it else "https://$it" }?.takeIf { it.startsWith("http") },
+                listOfNotNull(street, listOfNotNull(a.text("postcode"), town).joinToString(" ").ifBlank { null }).joinToString(", ").ifBlank { null }, extras, a.text("country_code"))
+        }
+        private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+    }
+}
+
+/**
+ * Vraagt de gegevens van een plek op bij Nominatim, enkel als je ze aantikt.
+ * Hun regels: hoogstens één vraag per seconde, met de naam van de app erbij. https://operations.osmfoundation.org/policies/nominatim/
+ */
+class PlaceInfos {
+    private val net = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build()
+    private val known = LinkedHashMap<String, PlaceInfo?>()
+    private val turn = Mutex()
+    private var last = 0L
+
+    suspend fun of(p: Place): PlaceInfo? {
+        val key = "${p.name}@%.5f,%.5f".format(Locale.ROOT, p.at.lat, p.at.lon)
+        return turn.withLock {
+            if (key in known) return@withLock known[key]
+            delay((last + 1100 - System.currentTimeMillis()).coerceIn(0, 1100))
+            last = System.currentTimeMillis()
+            val d = .002
+            val url = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder().addQueryParameter("q", p.name).addQueryParameter("format", "jsonv2")
+                .addQueryParameter("viewbox", "%.5f,%.5f,%.5f,%.5f".format(Locale.ROOT, p.at.lon - d * 1.5, p.at.lat - d, p.at.lon + d * 1.5, p.at.lat + d)).addQueryParameter("bounded", "1")
+                .addQueryParameter("extratags", "1").addQueryParameter("addressdetails", "1").addQueryParameter("accept-language", "nl").addQueryParameter("limit", "8").build()
+            try {
+                val json = withContext(Dispatchers.IO) { net.newCall(Request.Builder().url(url).header("User-Agent", Search.TRANSITOUS_AGENT).build()).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}"); it.body!!.string() } }
+                PlaceInfo.read(json, p.name, p.at).also { if (known.size > 200) known.clear(); known[key] = it }
+            } catch (_: IOException) { null } catch (_: JSONException) { null }
+        }
+    }
+}
