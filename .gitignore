@@ -22,3 +22,4 @@ __pycache__/
 # Gebouwd door tools/uitstap.sh
 /app/src/main/assets/uitstap.json
 /app/src/main/assets/lez.json
+/sporen/

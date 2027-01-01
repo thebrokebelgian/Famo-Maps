@@ -68,15 +68,18 @@ def bearing(d):
 
 
 def build(at, rails, platforms, stops, stations):
-    """at: knoop -> (x, y) in meter; rails: [(knopen, spoornummer)]; platforms: [(lijnen van punten, nummers)]; stops: [(knoop, nummer)]; stations: [(x, y)]."""
+    """at: knoop -> (x, y) in meter; rails: [(knopen, spoornummer, laag)]; platforms: [(lijnen van punten, nummers, laag)]; stops: [(knoop, nummer)]; stations: [(x, y)]."""
     track, edge, links = Grid(), Grid(), defaultdict(set)
-    for nodes, _ in rails:
+    height = {}
+    for nodes, _, layer in rails:
+        for n in nodes:
+            height.setdefault(n, layer)
         for a, b in zip(nodes, nodes[1:]):
             if a != b and a in at and b in at:
                 track.add(at[a], at[b], None)
                 links[a].add(b)
                 links[b].add(a)
-    for i, (lines, _) in enumerate(platforms):
+    for i, (lines, _, _) in enumerate(platforms):
         for line in lines:
             for a, b in zip(line, line[1:]):
                 if a != b:
@@ -119,9 +122,10 @@ def build(at, rails, platforms, stops, stations):
         left = right = 0
         which = [set(), set()]
         seen = [beside(q, e) for q, e in walk(p, d, a, b)]
-        # Een perron met een ander nummer hoort bij een ander spoor, zoals op een andere verdieping in Antwerpen-Centraal.
+        # Het perron met dit nummer gaat voor. Anders een perron op dezelfde verdieping: daaronder of erboven, zoals in Antwerpen-Centraal, hoort bij een ander spoor.
         near = {w for l, r in seen for w in l | r}
-        mine = {w for w in near if ref in platforms[w][1]} or {w for w in near if not platforms[w][1]}
+        named = {w for w in near if ref in platforms[w][1]}
+        mine = named or {w for w in near if platforms[w][2] == height.get(a, 0)}
         for l, r in seen:
             l, r = l & mine, r & mine
             left += bool(l)
@@ -129,7 +133,7 @@ def build(at, rails, platforms, stops, stations):
             which[0] |= l
             which[1] |= r
         if min(left, right) >= 4 and min(left, right) * 3 >= max(left, right):
-            return "B", which
+            return ("B" if named else None), which
         if max(left, right) < 2 or min(left, right) * 4 > max(left, right):
             return None, which
         return ("L" if left > right else "R"), which
@@ -154,7 +158,7 @@ def build(at, rails, platforms, stops, stations):
         if node in links and node in at:
             other = min(links[node], key=lambda n: -math.dist(at[node], at[n]))
             note(at[node], ref, node, other)
-    for nodes, ref in rails:
+    for nodes, ref, _ in rails:
         if ref:
             for a, b in zip(nodes, nodes[1:]):
                 if a in at and b in at and a != b and math.dist(at[a], at[b]) > 5:
@@ -162,18 +166,15 @@ def build(at, rails, platforms, stops, stations):
                     if any(beside(m, unit(at[a], at[b]))):
                         note(m, ref, a, b)
 
-    # Perrons met een nummer waarvan het spoor er zelf geen heeft: alleen als er maar één mogelijkheid overblijft.
     place = {at[n]: n for n in links if n in at}
-    for i, (lines, names) in enumerate(platforms):
-        open_ = [r for r in names if r not in taken[i]]
-        if len(open_) != 1 or len(names) > 2:
-            continue
+
+    def touching(i):
+        """Punten op de sporen die langs perron i liggen, elk met hun stuk spoor, om de tien meter."""
         hits = []
-        for line in lines:
+        for line in platforms[i][0]:
             for a, b in zip(line, line[1:]):
-                n = int(math.dist(a, b) // 10)
                 u = unit(a, b)
-                for k in range(1, n + 1):
+                for k in range(1, int(math.dist(a, b) // 10) + 1):
                     p = (a[0] + u[0] * (k - .5) * 10, a[1] + u[1] * (k - .5) * 10)
                     for side in (1, -1):
                         q = (p[0] - u[1] * side * REACH, p[1] + u[0] * side * REACH)
@@ -181,24 +182,90 @@ def build(at, rails, platforms, stops, stations):
                         if best:
                             t, s = best
                             hits.append(((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t), s))
-        free = [(p, s) for p, s in hits if frozenset((place[s[0]], place[s[1]])) not in known]
-        if len(free) < 3:
-            continue
-        # Alle overblijvende treffers moeten op één spoor liggen: volg het spoor vanaf de eerste en kijk of de rest erop ligt.
-        mid = free[len(free) // 2]
+        return hits
+
+    def single(hits):
+        """Het stuk spoor waar al deze punten op liggen, of None als het er meer dan één zijn."""
+        if len(hits) < 3:
+            return None
+        mid = hits[len(hits) // 2]
         a, b = place[mid[1][0]], place[mid[1][1]]
-        d = unit(at[a], at[b])
-        line = [q for q, _ in walk(mid[0], d, a, b)]
-        near = [min(math.dist(p, q) for q in line) < 6 for p, _ in free if math.dist(p, mid[0]) < 130]
-        lonely = len(names) == 1 or len(taken[i]) == 1
-        if lonely and sum(near) >= len(near) * .95:
-            note(mid[0], open_[0], a, b)
+        line = [q for q, _ in walk(mid[0], unit(at[a], at[b]), a, b)]
+        near = [min(math.dist(p, q) for q in line) < 6 for p, _ in hits if math.dist(p, mid[0]) < 130]
+        return (mid[0], a, b) if sum(near) >= len(near) * .95 else None
+
+    # Perrons met een nummer waarvan het spoor er zelf geen heeft: alleen als er maar één mogelijkheid overblijft.
+    for i, (lines, names, _) in enumerate(platforms):
+        open_ = [r for r in names if r not in taken[i]]
+        if len(open_) != 1 or len(names) > 2:
+            continue
+        spot = single([(p, s) for p, s in touching(i) if frozenset((place[s[0]], place[s[1]])) not in known])
+        if spot and (len(names) == 1 or len(taken[i]) == 1):
+            note(spot[0], open_[0], spot[1], spot[2])
+
+    def home(p):
+        s = min(nearby(p), key=lambda k: math.dist(stations[k], p), default=None)
+        return s if s is not None and math.dist(stations[s], p) <= 700 else None
+
+    yard = defaultdict(list)
+    for k, s in enumerate(stations):
+        yard[(int(s[0] // 1000), int(s[1] // 1000))].append(k)
+
+    def nearby(p):
+        x, y = int(p[0] // 1000), int(p[1] // 1000)
+        return [k for i in (-1, 0, 1) for j in (-1, 0, 1) for k in yard.get((x + i, y + j), ())]
+
+    # Eilandperrons met twee nummers waarvan geen enkel spoor gekend is. Lopen de nummers in het hele station netjes op van de ene kant naar de andere, dan weten we welk spoor welk is.
+    groups = defaultdict(list)
+    middle = {}
+    for i, (lines, names, _) in enumerate(platforms):
+        pts = [p for line in lines for p in line]
+        if not pts or not names or not all(r.isdigit() for r in names):
+            continue
+        middle[i] = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        s = home(middle[i])
+        if s is not None:
+            groups[s].append(i)
+    marks = defaultdict(list)
+    for p, ref, deg, _ in found:
+        s = home(p)
+        if s is not None and ref.isdigit():
+            marks[s].append((p, int(ref), deg))
+    ordered = 0
+    for s, members in groups.items():
+        todo = [i for i in members if len(platforms[i][1]) == 2 and not taken[i] and abs(int(platforms[i][1][0]) - int(platforms[i][1][1])) <= 2]
+        if not todo or len(members) + len({m[1] for m in marks[s]}) < 3:
+            continue
+        for i in todo:
+            hits = touching(i)
+            if len(hits) < 6:
+                continue
+            u = unit(*hits[len(hits) // 2][1][:2])
+            n = (-u[1], u[0])
+            side = lambda p: p[0] * n[0] + p[1] * n[1]
+            zero = side(middle[i])
+            rows = sorted([(side(middle[m]), sum(map(int, platforms[m][1])) / len(platforms[m][1])) for m in members] + [(side(p), r) for p, r, _ in marks[s]])
+            rows = [r for r in rows if abs(r[0] - zero) < 250]
+            # Twee punten op bijna dezelfde plek zeggen niets over de volgorde.
+            steps = [(b[1] - a[1]) for a, b in zip(rows, rows[1:]) if b[0] - a[0] > 2.5 and b[1] != a[1]]
+            if len(steps) < 2 or not (all(d > 0 for d in steps) or all(d < 0 for d in steps)):
+                continue
+            low, high = sorted(platforms[i][1], key=int)
+            if steps[0] < 0:
+                low, high = high, low
+            for ref, part in ((low, [h for h in hits if side(h[0]) < zero]), (high, [h for h in hits if side(h[0]) > zero])):
+                spot = single(part)
+                if spot and frozenset(spot[1:]) not in known:
+                    note(spot[0], ref, spot[1], spot[2])
+                    ordered += 1
+    if ordered:
+        print(f"{ordered} sporen gekend uit de volgorde van de nummers")
 
     out = defaultdict(dict)
     bad = set()
     for p, ref, deg, side in found:
-        s = min(range(len(stations)), key=lambda k: math.dist(stations[k], p), default=None)
-        if s is None or math.dist(stations[s], p) > 700:
+        s = home(p)
+        if s is None:
             continue
         old = out[s].get(ref)
         if old:
@@ -229,22 +296,30 @@ def test():
 
     # Spoor 1 (y=0) met perron eronder, eilandperron tussen 2 (y=4) en 3 (y=14), en spoor 4 (y=18) zonder nummer op de kaart.
     one, two, three, four = line(0), line(4), line(14), line(18)
-    got = build(at, [(one, None), (two, None), (three, "3"), (four, None)],
-                [(box(-6, -2), ["1"]), (box(6, 12), ["2", "3"]), (box(20, 24), ["4"])], [(two[1], "2")], [(150.0, 8.0)])[0]
+    got = build(at, [(one, None, 0), (two, None, 0), (three, "3", 0), (four, None, 0)],
+                [(box(-6, -2), ["1"], 0), (box(6, 12), ["2", "3"], 0), (box(20, 24), ["4"], 0)], [(two[1], "2")], [(150.0, 8.0)])[0]
     # Dezelfde kant, maar altijd naar het oosten bekeken.
     east = {ref: side if deg == 90 else {"L": "R", "R": "L"}[side] for ref, (deg, side) in got.items()}
     assert east == {"1": "R", "2": "L", "3": "R", "4": "L"}, got
     # Perrons aan beide kanten.
     k[0] = 1000
     t = line(0)
-    got = build(at, [(t, "7")], [(box(-6, -2), ["7"]), (box(2, 6), ["6", "7"])], [], [(150.0, 0.0)])[0]
+    got = build(at, [(t, "7", 0)], [(box(-6, -2), ["7"], 0), (box(2, 6), ["6", "7"], 0)], [], [(150.0, 0.0)])[0]
     assert got["7"][1] == "B", got
     # Een perron met enkel andere nummers, van een andere verdieping, telt niet.
-    got = build(at, [(t, "7")], [(box(-6, -2), ["7"]), (box(2, 6), ["21"])], [], [(150.0, 0.0)])[0]
+    got = build(at, [(t, "7", 0)], [(box(-6, -2), ["7"], 0), (box(2, 6), ["21"], -1)], [], [(150.0, 0.0)])[0]
     assert got["7"][1] == "R", got
     # Eilandperron zonder enig gekend spoor: niet gokken.
     a, b = line(0), line(10)
-    assert build(at, [(a, None), (b, None)], [(box(2, 8), ["1", "2"])], [], [(150.0, 5.0)]) == {}
+    assert build(at, [(a, None, 0), (b, None, 0)], [(box(2, 8), ["1", "2"], 0)], [], [(150.0, 5.0)]) == {}
+    # Enkel een perron met een ander nummer, maar op dezelfde verdieping en aan één kant: dat is het.
+    got = build(at, [(a, "5", 0)], [(box(2, 8), ["1"], 0)], [], [(150.0, 5.0)])[0]
+    assert got["5"][1] == "L", got
+    # Drie eilanden waarvan de nummers van onder naar boven oplopen: dan is ook 3 van 4 te onderscheiden.
+    rows = [line(y) for y in (0, 10, 14, 24, 28, 38)]
+    got = build(at, [(r, None, 0) for r in rows], [(box(2, 8), ["1", "2"], 0), (box(16, 22), ["3", "4"], 0), (box(30, 36), ["5", "6"], 0)], [], [(150.0, 20.0)])[0]
+    east = {ref: side if deg == 90 else {"L": "R", "R": "L"}[side] for ref, (deg, side) in got.items()}
+    assert east == {"1": "L", "2": "R", "3": "L", "4": "R", "5": "L", "6": "R"}, got
     assert refs("5;6") == ["5", "6"] and refs("3a") == ["3"] and refs("4a;4b") == ["4"] and refs("A") == ["A"] and refs("Kiss&Ride") == []
     print("uitstap: in orde")
 
@@ -256,13 +331,23 @@ def country(source):
         def __init__(self):
             super().__init__()
             self.at, self.rails, self.ways, self.platforms, self.stops, self.stations, self.rel = {}, [], {}, [], [], [], []
+            self.areas = []
+
+        def station(self, t):
+            return t.get("railway") in ("station", "halt") and t.get("station") not in ("subway", "light_rail", "tram", "miniature", "funicular") and t.get("usage") != "tourism"
+
+        def layer(self, t):
+            try:
+                return int((t.get("layer") or "0").split(";")[0])
+            except ValueError:
+                return 0
 
         def node(self, n):
             t = n.tags
             if not n.location.valid():
                 return
             self.at[n.id] = (n.location.lon, n.location.lat)
-            if t.get("railway") in ("station", "halt") and t.get("station") not in ("subway", "light_rail", "tram", "miniature") and t.get("usage") != "tourism":
+            if self.station(t):
                 self.stations.append((n.location.lat, n.location.lon, t.get("name", "")))
             if t.get("public_transport") == "stop_position" or t.get("railway") == "stop":
                 r = refs(t.get("local_ref") or t.get("railway:track_ref") or t.get("ref"))
@@ -278,29 +363,38 @@ def country(source):
             t = w.tags
             nodes = [n.ref for n in w.nodes]
             self.ways[w.id] = nodes
-            if t.get("railway") == "rail":
+            if self.station(t):
+                self.areas.append((nodes, t.get("name", "")))
+            if t.get("railway") in ("rail", "light_rail", "narrow_gauge"):
                 r = refs(t.get("railway:track_ref"))
-                self.rails.append((nodes, r[0] if len(r) == 1 else None))
+                self.rails.append((nodes, r[0] if len(r) == 1 else None, self.layer(t)))
             elif self.train(t):
-                self.platforms.append(([nodes], refs(t.get("ref") or t.get("local_ref"))))
+                self.platforms.append(([nodes], refs(t.get("ref") or t.get("local_ref")), self.layer(t)))
 
         def relation(self, r):
             if r.tags.get("type") == "multipolygon" and self.train(r.tags):
-                self.rel.append(([m.ref for m in r.members if m.type == "w"], refs(r.tags.get("ref") or r.tags.get("local_ref"))))
+                self.rel.append(([m.ref for m in r.members if m.type == "w"], refs(r.tags.get("ref") or r.tags.get("local_ref")), self.layer(r.tags)))
 
     o = Read()
     o.apply_file(source)
+    # Een station dat enkel als gebied op de kaart staat, krijgt zijn midden als plaats.
+    for nodes, name in o.areas:
+        pts = [o.at[n] for n in nodes if n in o.at]
+        if pts:
+            lon, lat = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+            if not any(abs(s[0] - lat) < .004 and abs(s[1] - lon) < .006 for s in o.stations):
+                o.stations.append((lat, lon, name))
     # Per land een eigen schaal: de lengtegraden liggen in het noorden dichter bij elkaar.
     k = math.cos(math.radians(sum(s[0] for s in o.stations) / len(o.stations))) * 111_195
     flat = {n: (x * k, y * 111_195) for n, (x, y) in o.at.items()}
-    shapes = [([[flat[n] for n in line if n in flat] for line in lines], r) for lines, r in o.platforms]
-    shapes += [([[flat[n] for n in o.ways[w] if n in flat] for w in ways if w in o.ways], r) for ways, r in o.rel]
+    shapes = [([[flat[n] for n in line if n in flat] for line in lines], r, h) for lines, r, h in o.platforms]
+    shapes += [([[flat[n] for n in o.ways[w] if n in flat] for w in ways if w in o.ways], r, h) for ways, r, h in o.rel]
     got = build(flat, o.rails, shapes, o.stops, [(lon * k, lat * 111_195) for lat, lon, _ in o.stations])
     rows = [[round(o.stations[s][0], 5), round(o.stations[s][1], 5), v] for s, v in sorted(got.items())]
     total = sum(len(v) for v in got.values())
-    print(f"{len(o.stations)} stations, {len(o.platforms) + len(o.rel)} perrons ({sum(bool(r) for _, r in shapes)} met nummer), {len(o.stops)} stopplaatsen met nummer, {sum(r is not None for _, r in o.rails)} sporen met nummer")
+    print(f"{len(o.stations)} stations, {len(o.platforms) + len(o.rel)} perrons ({sum(bool(r) for _, r, _ in shapes)} met nummer), {len(o.stops)} stopplaatsen met nummer, {sum(r is not None for _, r, _ in o.rails)} sporen met nummer")
     print(f"gekend: {total} sporen in {len(got)} stations; kanten " + ", ".join(f"{c} {sum(x[1] == c for v in got.values() for x in v.values())}" for c in "LRB"))
-    for name in ("Gent-Sint-Pieters", "Antwerpen-Centraal", "Brussel-Zuid", "Brussel-Centraal", "Brussel-Noord", "Leuven", "Mechelen", "Brugge", "Liège-Guillemins", "Antwerpen-Berchem", "Kortrijk", "Roosendaal", "Amsterdam Centraal", "Utrecht Centraal", "Den Haag HS", "Deventer", "Berlin Hauptbahnhof", "Köln Hauptbahnhof", "Luxembourg", "Gare de Lille-Flandres", "Strasbourg-Ville"):
+    for name in ("Gent-Sint-Pieters", "Antwerpen-Centraal", "Brussel-Zuid", "Brussel-Centraal", "Brussel-Noord", "Leuven", "Mechelen", "Brugge", "Liège-Guillemins", "Antwerpen-Berchem", "Kortrijk", "Roosendaal", "Amsterdam Centraal", "Utrecht Centraal", "Den Haag HS", "Deventer", "Berlin Hauptbahnhof", "Köln Hauptbahnhof", "Luxembourg", "Gare de Lille-Flandres", "Strasbourg-Ville", "Arth-Goldau", "Aarau", "Zürich HB", "Eindhoven Centraal", "Breda", "Rotterdam Centraal", "Hamburg-Altona", "Praha hlavní nádraží"):
         for s, v in got.items():
             if name in o.stations[s][2]:
                 print(" ", o.stations[s][2], dict(sorted(v.items(), key=lambda i: (len(i[0]), i[0]))))

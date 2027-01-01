@@ -99,17 +99,35 @@ jobs:
           path: |
             app/src/main/assets/uitstap.json
             app/src/main/assets/lez.json
-          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*', 'tools/lez.py') }}
+          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*', 'tools/lez.py', 'tools/sporen.sh') }}
           # Nog geen kaart van deze maand: dan ligt die van vorige maand klaar als reserve.
           restore-keys: uitstap-
       - run: python3 tools/uitstap.py --test && python3 tools/lez.py --test
-      - name: Perronkanten halen uit OpenStreetMap
+      - uses: actions/cache/restore@v4
+        id: sporen
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: sporen
+          key: sporen-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/sporen.sh') }}
+      - name: Sporen en perrons halen uit OpenStreetMap
+        id: haal
+        continue-on-error: true
+        if: steps.cache.outputs.cache-hit != 'true' && steps.sporen.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+          # Geofabrik is soms even onbereikbaar: telkens een minuut wachten en opnieuw proberen.
+          printf 'retry-connrefused\nretry-all-errors\nretry-delay = 60\n' > ~/.curlrc
+          tools/sporen.sh && echo "nieuw=ja" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v4
+        if: steps.haal.outputs.nieuw == 'ja'
+        with:
+          path: sporen
+          key: sporen-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/sporen.sh') }}
+      - name: Perronkanten bouwen
         id: bouw
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -q && sudo apt-get install -yq osmium-tool python3-pyosmium
-          # Geofabrik is soms even onbereikbaar: telkens een minuut wachten en opnieuw proberen.
-          printf 'retry-connrefused\nretry-all-errors\nretry-delay = 60\n' > ~/.curlrc
           if tools/uitstap.sh; then echo "nieuw=ja" >> "$GITHUB_OUTPUT"
           elif [ -s app/src/main/assets/uitstap.json ] && [ -s app/src/main/assets/lez.json ]; then echo "::warning::Perronkanten bouwen lukte niet; die van vorige maand blijft in gebruik."
           else exit 1; fi
@@ -119,7 +137,7 @@ jobs:
           path: |
             app/src/main/assets/uitstap.json
             app/src/main/assets/lez.json
-          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*', 'tools/lez.py') }}
+          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*', 'tools/lez.py', 'tools/sporen.sh') }}
       - uses: actions/upload-artifact@v4
         with:
           name: uitstap
