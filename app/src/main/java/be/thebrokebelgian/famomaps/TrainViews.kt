@@ -80,31 +80,10 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
     val t = ui.tracker.chosen
     if (t == null) { LaunchedEffect(Unit) { onClose() }; return }
     val spot = ui.tracker.spot
-    val scheme = MaterialTheme.colorScheme
     val tint = Color(0xFF000000 or t.kind.color.toLong())
     LiquidModal("${t.line} naar ${t.towards ?: t.stops.last().name}", onClose, dismiss = "Sluiten") {
         Detail(doing(t, spot))
-        Column {
-            t.stops.forEachIndexed { i, s ->
-                // Voorbij: de volgende halte ligt verder, of de trein is er al vertrokken.
-                val gone = if (spot != null) i < spot.next && (spot.moving || i < spot.next - 1) else Instant.now() > t.end
-                val ink = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.onSurface
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(78.dp).padding(vertical = 4.dp)) {
-                        val times = listOfNotNull(s.arrival?.clock(), s.departure?.clock()).distinct()
-                        times.forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 18.sp), color = if (s.delay >= 1 && !gone) late else ink) }
-                    }
-                    Rail(if (gone) tint.copy(alpha = .4f) else tint, false, i > 0, i < t.stops.lastIndex, dot = true)
-                    Text(s.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
-                        textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
-                    val exit = if (i == 0) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
-                    Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                        Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" } ?: "spoor onbekend").joinToString(", "))
-                        if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
-                    }
-                }
-            }
-        }
+        StopList(ui, t, spot, tint)
         if (t.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap. Zonder gekend spoor of perron staat er niets.")
         if (t.company == "GoVolta") {
             val links = LocalUriHandler.current
@@ -112,6 +91,56 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
             Detail(if (t.live) "In Antwerpen en Gent komen spoor en vertraging van iRail. Voor Frankrijk en Duitsland rekenen we de laatst gekende vertraging door." else "Er is nu geen live vertraging bekend voor deze trein.")
             FormButton("Nakijken op govolta.nl", Modifier.fillMaxWidth()) { links.openUri(GoVolta.PAGE) }
         } else Detail("De plaats op de kaart is berekend uit de tijden en de vertraging, niet gemeten. " + if (t.live && t.stops.any { it.station != null }) "Vertraging en spoor komen live van de NMBS, via iRail." else if (t.live && Source.of(t.id, true) != null) "Vertraging komt live van de vervoerder zelf." else "Gegevens via Transitous.")
+    }
+}
+
+/** Alle haltes onder elkaar, met tijd, spoor en uitstapkant. Met [here] staat de halte waar je bent vet, anders de volgende van de trein. */
+@Composable
+private fun StopList(ui: Ui, t: Train, spot: Spot?, tint: Color, ride: Ride = Ride.TRAIN, here: Point? = null) {
+    val scheme = MaterialTheme.colorScheme
+    val at = remember(t.id, here) { here?.let { p -> t.stops.indices.minByOrNull { Geo.metres(t.stops[it].at, p) } } }
+    Column {
+        t.stops.forEachIndexed { i, s ->
+            // Voorbij: de volgende halte ligt verder, of de trein is er al vertrokken.
+            val gone = if (spot != null) i < spot.next && (spot.moving || i < spot.next - 1) else Instant.now() > t.end
+            val ink = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.onSurface
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(78.dp).padding(vertical = 4.dp)) {
+                    val times = listOfNotNull(s.arrival?.clock(), s.departure?.clock()).distinct()
+                    times.forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 18.sp), color = if (s.delay >= 1 && !gone) late else ink) }
+                }
+                Rail(if (gone) tint.copy(alpha = .4f) else tint, false, i > 0, i < t.stops.lastIndex, dot = true)
+                Text(s.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (if (here != null) i == at else spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
+                    textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
+                val exit = if (i == 0 || ride != Ride.TRAIN) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
+                Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "${ride.stand} $it" } ?: "spoor onbekend".takeIf { ride == Ride.TRAIN }).joinToString(", "))
+                    if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** De hele rit achter een rij van het vertrekbord. */
+@Composable
+fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Train) -> Unit) {
+    var t by remember { mutableStateOf<Train?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    WhileVisible(Unit) { while (true) { try { t = ui.trip(d); problem = null } catch (e: IOException) { if (t == null) problem = e.message }; delay(60_000) } }
+    val train = t
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    LiquidModal("${d.line} naar ${d.towards.ifEmpty { train?.stops?.last()?.name ?: "?" }}", onBack, if (d.ride == Ride.TRAIN) "Op de kaart" else null, { train?.let(onMap) }, enabled = train != null, dismiss = "Terug") {
+        when {
+            train != null -> {
+                if (train.cancelled || d.cancelled) Warning("Deze rit gaat niet of niet volledig door.")
+                Detail(doing(train, train.spot(Instant.now())))
+                StopList(ui, train, train.spot(Instant.now()), Color(0xFF000000 or d.color.toLong()), d.ride, here)
+                if (d.ride == Ride.TRAIN && train.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap.")
+            }
+            problem != null -> Text(problem!!, color = late)
+            else -> Busy("Haltes ophalen")
+        }
     }
 }
 

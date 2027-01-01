@@ -389,6 +389,8 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         if (Nav.voice && Speaker.state is Flemish.Missing) MissingVoice()
         val pill = RoundedCornerShape(26.dp)
         Column(Modifier.align(Alignment.End).width(52.dp).clip(pill).glass(26.dp).edge(pill).padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val overlay = LocalOverlay.current
+            Tap(Glyph.LAYERS, "Kaartlagen") { overlay.show { LayersSheet(ui, overlay::close) } }
             Tap(if (Nav.voice) Glyph.SOUND else Glyph.MUTE, if (Nav.voice) "Stem uitzetten" else "Stem aanzetten") { ui.speak(!Nav.voice) }
             if (!ui.control.centred) Tap(Glyph.LOCATE, "Terug naar mijn positie") { ui.control.recentre(state.route.flavour.travel, density) }
         }

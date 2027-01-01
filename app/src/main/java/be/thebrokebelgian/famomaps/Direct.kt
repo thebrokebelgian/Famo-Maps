@@ -38,6 +38,8 @@ class Direct(private val perrons: Perrons, private val live: Live = Live()) {
     /** Een hele rit met de tijden van de vervoerder zelf, of null als die er niets over zegt. */
     suspend fun ride(t: Train): Train? = perrons.ride(t) ?: live.news(t.id, true)?.fill(t)
     suspend fun abroad(t: Train): Train = perrons.abroad(t)
+    /** Een tram of bus, met de tijden van de vervoerder zelf als die ze geeft. */
+    suspend fun local(t: Train): Train = live.news(t.id, false)?.fill(t) ?: t
     suspend fun file(source: Source): LiveFile? = live.file(source)
 
     private fun seconds(a: Instant?, b: Instant?) = if (a != null && b != null) b.epochSecond - a.epochSecond else 0

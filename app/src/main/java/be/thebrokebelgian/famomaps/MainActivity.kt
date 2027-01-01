@@ -73,7 +73,10 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
     fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.LIVE in v.shown) }
     var spots by mutableStateOf(store.spots); private set
-    fun pickSpots(v: Pick<Venue>) { spots = v; store.spots = v }
+    /** Achter het stuur leiden zaken af: daar staan ze uit, tot je ze zelf weer aanzet. */
+    private var quiet by mutableStateOf(false)
+    val venues: Pick<Venue> get() = if (quiet && Nav.state != null) spots.copy(on = false) else spots
+    fun pickSpots(v: Pick<Venue>) { quiet = false; spots = v; store.spots = v }
     var reviews by mutableStateOf(store.reviews); private set
     fun showReviews(on: Boolean) { reviews = on; store.reviews = on }
     var googleTab by mutableStateOf(store.googleTab); private set
@@ -284,6 +287,15 @@ class Ui(app: Application) : AndroidViewModel(app) {
         return direct.fill(list)
     }
 
+    /** De hele rit achter een rij op het vertrekbord, met sporen en vertraging. */
+    suspend fun trip(d: Departure): Train = tracker.full(d.trip ?: throw RouteError("Van deze rit kennen we de haltes niet."), d.ride == Ride.TRAIN)
+    /** Toont een trein met zijn volledige traject op de kaart. */
+    fun showTrip(t: Train, density: Float) {
+        tab = Tab.MAP; select(null); tracker.choose(t, false)
+        val side = (48 * density).toInt()
+        control.fit(Box(t.path.minOf { it.lat }, t.path.minOf { it.lon }, t.path.maxOf { it.lat }, t.path.maxOf { it.lon }), side, (130 * density).toInt(), side, (310 * density).toInt())
+    }
+
     private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList(), roads = p.roads[p.chosen]) } }
 
     fun startNavigation() {
@@ -294,6 +306,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             // Straatnamen ophalen mag de start hoogstens even ophouden.
             val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
             Nav.voice = store.speak
+            quiet = route.flavour.travel == Travel.CAR
             closePlan()
             control.mark(to.at)
             Nav.start(getApplication(), named, to, router, if (route.flavour.travel == Travel.CAR) roads else null, p.roads[p.chosen])

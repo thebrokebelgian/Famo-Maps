@@ -87,9 +87,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    // Achter het stuur leiden winkels en restaurants enkel af.
-    val driving = Nav.state?.route?.flavour?.travel == Travel.CAR
-    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, if (driving) emptySet() else ui.spots.shown, ui.depth)
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.venues.shown, ui.depth)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
@@ -385,7 +383,7 @@ private fun InfoRow(glyph: Glyph, text: String, color: Color = MaterialTheme.col
 }
 
 @Composable
-private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
+fun LayersSheet(ui: Ui, onClose: () -> Unit) {
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)
     val night = isDark || ui.base == BaseMap.SATELLITE
     fun tint(code: String) = Color(code.toColorInt())
@@ -413,8 +411,8 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
             Parts(listOf(Ov.LIVE), ui.ov.shown, { it.label }, { accent }) { ui.pickOv(ui.ov.flip(it)) }
             if (Ov.LIVE in ui.ov.shown) TrainLegend()
         }
-        ToggleRow("Zaken en plekken", ui.spots.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Venue.SHOPS.color.toLong())) }) { ui.pickSpots(ui.spots.turn(it, Venue.entries)) }
-        if (ui.spots.on) Venue.entries.chunked(2).forEach { row -> Parts(row, ui.spots.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.spots.flip(it)) } }
+        ToggleRow("Zaken en plekken", ui.venues.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Venue.SHOPS.color.toLong())) }) { ui.pickSpots(ui.venues.turn(it, Venue.entries)) }
+        if (ui.venues.on) Venue.entries.chunked(2).forEach { row -> Parts(row, ui.venues.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.venues.flip(it)) } }
     }
 }
 

@@ -162,6 +162,10 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         v.live(t.id, perrons.goVolta(t))
     }
 
+    /** Een volledige rit met alle haltes, ook als ze nog moet vertrekken. */
+    suspend fun full(id: String, train: Boolean): Train = try { feed.trip(id).let { if (train) direct.ride(it) ?: direct.abroad(it) else direct.local(it) } } catch (_: JSONException) { throw RouteError("Van deze rit kennen we de haltes niet.") }
+        catch (e: RouteError) { throw e } catch (e: IOException) { throw RouteError(if (Net.offline(e)) "Zonder internet kan ik de haltes niet ophalen." else "De treinserver antwoordt niet. Probeer het zo dadelijk opnieuw.") }
+
     private fun refresh() {
         val t = chosen ?: return
         if (t.company == "GoVolta" || refreshing?.isActive == true || System.currentTimeMillis() - refreshedAt < 30_000) return

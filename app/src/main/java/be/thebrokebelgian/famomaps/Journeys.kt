@@ -312,6 +312,10 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
             delay(30_000)
         }
     }
+    /** De rit die je aantikte; het bord blijft er klaar voor staan. */
+    var trip by remember { mutableStateOf<Departure?>(null) }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    trip?.let { d -> key(d.trip) { TripModal(ui, d, place.at, { trip = null }) { onClose(); ui.showTrip(it, density) } }; return }
     LiquidModal(place.name, onClose, dismiss = "Sluiten") {
         val all = list
         if (kinds.size > 1 || station) Choice((kinds.map { it.label } + "Alles").take(4), only?.label ?: "Alles") { t -> only = kinds.firstOrNull { it.label == t } }
@@ -324,7 +328,7 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
                 all.forEach { d ->
                     val on = d.halt.time!!.local().toLocalDate()
                     if (on > last) { last = on; Text(day(on).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleMedium) }
-                    DepartureRow(d)
+                    DepartureRow(d) { trip = d }
                 }
                 if (loaded < count) Busy("Latere vertrekken ophalen")
                 else if (count < MOST && all.size >= count / 2) FormButton(if (only == Ride.TRAIN) "Latere treinen tonen" else "Latere vertrekken tonen", Modifier.fillMaxWidth()) { count += PAGE }
@@ -339,9 +343,9 @@ private const val MOST = 240
 private fun Busy(text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text(text) }
 
 @Composable
-private fun DepartureRow(d: Departure) {
+private fun DepartureRow(d: Departure, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).then(if (d.trip != null) Modifier.clickable(onClickLabel = "Alle haltes tonen", role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) {}).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.width(46.dp)) {
             Text(d.halt.time!!.clock(), style = MaterialTheme.typography.titleMedium, color = if (d.halt.delay >= 1 || d.cancelled) late else scheme.onSurface, textDecoration = if (d.cancelled) TextDecoration.LineThrough else null)
             Text(if (d.cancelled) "rijdt niet" else if (d.halt.delay >= 1) "+${d.halt.delay} min" else if (d.live) "op tijd" else "gepland", style = MaterialTheme.typography.labelSmall, color = if (d.halt.delay >= 1 || d.cancelled) late else if (d.live) scheme.primary else scheme.onSurfaceVariant)
@@ -349,5 +353,6 @@ private fun DepartureRow(d: Departure) {
         LineBadge(d.ride, if (d.ride == Ride.TRAIN) d.line.substringBefore(" ") else d.line, d.color)
         Text(d.towards, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (d.halt.track != null) Detail("${d.ride.stand} ${d.halt.track}")
+        if (d.trip != null) Icon(Glyph.NEXT, 16.dp, scheme.onSurfaceVariant)
     }
 }
