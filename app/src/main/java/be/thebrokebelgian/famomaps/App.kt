@@ -87,7 +87,9 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown, ui.depth)
+    // Achter het stuur leiden winkels en restaurants enkel af.
+    val driving = Nav.state?.route?.flavour?.travel == Travel.CAR
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, if (driving) emptySet() else ui.spots.shown, ui.depth)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }

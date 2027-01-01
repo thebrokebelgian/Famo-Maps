@@ -18,7 +18,10 @@ import org.xml.sax.SAXException
 
 /** Haalt het live verkeer op en bewaart het kort. Er gaat nooit een positie of route mee: de app downloadt telkens heel Vlaanderen. */
 class Roads(private val context: Context) {
-    private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
+    private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS)
+        .eventListener(object : okhttp3.EventListener() {
+            override fun responseBodyEnd(call: okhttp3.Call, byteCount: Long) { Log.i(TAG, "${call.request().url.encodedPath}: ${byteCount / 1024} kB") }
+        }).build()
     private val one = Mutex()
     private var sites: List<Site>? = null
     private var speeds: Map<Int, Traffic.Speed> = emptyMap()
