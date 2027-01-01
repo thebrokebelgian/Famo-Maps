@@ -142,7 +142,7 @@ class NavService : Service(), LocationListener {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, NavService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_nav).setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true)
-            .setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION).setVisibility(Notification.VISIBILITY_PUBLIC).setColor(0xFF006C35.toInt())
+            .setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION).setVisibility(Notification.VISIBILITY_PUBLIC).setColor(0xFF0279B8.toInt())
             .addAction(Notification.Action.Builder(null, "Stoppen", stop).build()).build()
     }
 

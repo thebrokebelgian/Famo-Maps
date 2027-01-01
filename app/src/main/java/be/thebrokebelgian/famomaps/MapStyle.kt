@@ -31,6 +31,12 @@ object MapStyle {
     const val RAIL_PREFIX = "spoor-"
     const val CONTOUR_PREFIX = "hoogtelijn"
     private const val POI_STOPS = "poi-halte"
+    /** Gewone plekken, als de laag met zaken aanstaat: die tekent de zaken zelf al. */
+    private const val POI_REST = "poi-overig"
+    /** Staan bij dezelfde soort, maar zijn geen zaak. */
+    private val NO_SPOT = listOf("artwork", "post_box", "parcel_locker", "charging_station", "dormitory", "books")
+    /** Laag en beeld van zaken; de app tekent de beelden zelf. */
+    fun spotImage(s: Spot) = "plek-${s.name}"
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
     private const val RAIL = "spoor"
@@ -50,15 +56,15 @@ object MapStyle {
     fun nodeColor(dark: Boolean) = if (dark) "#4FC3C7" else "#00787E"
     private fun nodeFill(dark: Boolean) = if (dark) "#0E4A4D" else "#FFFFFF"
     /** Lagen waarop je kan tikken, belangrijkste eerst. */
-    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte", "spoor-station", "poi", "poi-halte", "plaats-klein", "plaats-groot", "top")
+    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte", "spoor-station") + Spot.entries.map(::spotImage) + listOf("poi", "poi-overig", "poi-halte", "plaats-klein", "plaats-groot", "top")
 
     fun groundColor(dark: Boolean) = (if (dark) night else day).ground
     fun cycleColor(dark: Boolean) = (if (dark) night else day).cycle
     fun contourColor(dark: Boolean) = (if (dark) night else day).contour
-    /** Routelijn: het groen van de app, met een rand die ze loshoudt van de kaart. */
-    fun routeColor(dark: Boolean) = if (dark) "#4CC884" else "#006C35"
-    fun routeEdge(dark: Boolean) = if (dark) "#0C2416" else "#FFFFFF"
-    fun otherRoute(dark: Boolean) = if (dark) "#6F8F7D" else "#8DB39C"
+    /** Routelijn: het hemelblauw van de app, met een rand die ze loshoudt van de kaart. */
+    fun routeColor(dark: Boolean) = if (dark) "#38BDF8" else "#0279B8"
+    fun routeEdge(dark: Boolean) = if (dark) "#0B2230" else "#FFFFFF"
+    fun otherRoute(dark: Boolean) = if (dark) "#5F7F92" else "#8FB2C7"
     fun doneRoute(dark: Boolean) = if (dark) "#5D6367" else "#A7ADA9"
     fun textColor(dark: Boolean) = (if (dark) night else day).text
     fun haloColor(dark: Boolean) = (if (dark) night else day).halo
@@ -109,6 +115,9 @@ object MapStyle {
         id == CYCLE_PATHS -> Cycle.PATHS in look.cycle
         id.startsWith("$OV_PREFIX-") -> look.ov.any { id.startsWith("$OV_PREFIX-${it.name}-") }
         id == POI_STOPS -> look.ov.isEmpty()
+        id == "poi" -> look.spots.isEmpty()
+        id == POI_REST -> look.spots.isNotEmpty()
+        id.startsWith("plek-") -> look.spots.any { spotImage(it) == id }
         id == Shade.ID -> Relief.SHADE in look.relief
         id.startsWith(CONTOUR_PREFIX) -> Relief.LINES in look.relief
         else -> null
@@ -314,8 +323,19 @@ object MapStyle {
         val rank = arr("coalesce", arr("get", "rank"), 99)
         // Haltes apart: staat de OV-laag aan, dan tekent die ze al.
         val stop = any("class", "bus", "railway")
-        for ((id, which) in listOf("poi" to arr("!", stop), POI_STOPS to stop)) text(id, "poi", arr("all", which, arr("<=", rank, arr("step", arr("zoom"), 3, 15.5, 8, 16.5, 25, 17.5, 999))), 14.0, local, "Noto Sans Regular", 11.5, ink.strong) {
+        val spots = Spot.entries.associateWith { s ->
+            val own = arr("all", any("class", s.kinds), arr("!", any("subclass", NO_SPOT)))
+            // Een boekhandel staat in de tegels bij de bibliotheken.
+            if (s == Spot.SHOPS) arr("any", own, arr("==", arr("get", "subclass"), "books")) else own
+        }
+        val rest = arr("all", arr("!", stop), *spots.values.map { arr("!", it) }.toTypedArray())
+        for ((id, which) in listOf("poi" to arr("!", stop), POI_REST to rest, POI_STOPS to stop)) text(id, "poi", arr("all", which, arr("<=", rank, arr("step", arr("zoom"), 3, 15.5, 8, 16.5, 25, 17.5, 999))), 14.0, local, "Noto Sans Regular", 11.5, ink.strong) {
             layout("icon-image" to DOT, "text-anchor" to "top", "text-offset" to arr(0, .55), "text-max-width" to 8, "text-padding" to 6, "symbol-sort-key" to rank)
+        }
+        // Alle zaken met een naam, de bekendste eerst. Van verder enkel het icoon; de naam komt erbij waar plaats is.
+        for ((s, which) in spots) text(spotImage(s), "poi", arr("all", which, arr("has", "name")), 14.0, arr("step", arr("zoom"), "", 15.5, local), "Noto Sans Regular", 11.5, ink.strong) {
+            layout("icon-image" to spotImage(s), "icon-size" to zoom(1.2, 14 to .62, 16 to .85, 18 to 1.0), "icon-padding" to 1, "text-optional" to true, "text-anchor" to "top", "text-offset" to arr(0, 1.0),
+                "text-max-width" to 8, "text-padding" to 3, "symbol-sort-key" to rank)
         }
         text("plaats-klein", "place", any("class", "village", "hamlet", "suburb", "quarter", "neighbourhood", "isolated_dwelling"), 10.5, local, "Noto Sans Regular",
             zoom(1.2, 10 to 11.0, 15 to 15.0), ink.text, 16.5) { layout("text-max-width" to 8) }

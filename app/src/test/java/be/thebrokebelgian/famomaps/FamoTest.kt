@@ -136,10 +136,18 @@ class FamoTest {
             assertTrue(o.name, a.size >= 4 && a.all { it.startsWith("net-${o.name}-") })
             assertTrue(MapStyle.stopImage(o) in a && "net-${o.name}-lijn" in a)
         }
+        for (s in Spot.entries) none.copy(spots = setOf(s)).let { l -> assertEquals(listOf("poi-overig", "plek-${s.name}"), added(l)); assertFalse("zaken niet dubbel", "poi" in visible(l)) }
+        assertTrue(Spot.entries.flatMap { it.kinds }.let { it.size == it.toSet().size })
         // De hoogtelijnen voegt de kaart zelf toe, maar volgen dezelfde regel.
         assertEquals(listOf(true, false), listOf(setOf(Relief.LINES), setOf(Relief.SHADE)).map { MapStyle.visible("hoogtelijn-groot", none.copy(relief = it)) })
         assertNull(MapStyle.visible("water", none))
-        MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, true, emptySet(), Ov.entries.toSet()))) }
+        MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, true, emptySet(), Ov.entries.toSet(), spots = Spot.entries.toSet()))) }
+    }
+
+    @Test fun reviewsEnkelBijZaken() {
+        for (soort in listOf("Restaurant", "Winkel, op 200 m", "Kapper", "Hotel", "Advocaat")) assertTrue(soort, Kinds.rated(soort))
+        for (soort in listOf("Station", "Bushalte, lijn 5", "Stad", "Plek", "Adres", "", "Parking", "Velo-station, 3 fietsen, 2 vrije plaatsen")) assertFalse(soort, Kinds.rated(soort))
+        assertEquals("Juwelier", Kinds.label(null, "jewelry", "shop")); assertEquals("onbekende winkel", "Winkel", Kinds.label(null, "iets_nieuws", "shop"))
     }
 
     @Test fun laagOnthoudtHaarOnderdelen() {

@@ -3,6 +3,14 @@ package be.thebrokebelgian.famomaps
 enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Velo Antwerpen") }
 enum class Rail(val label: String) { TRACKS("Infrastructuur"), TRAINS("Rijdende treinen") }
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus") }
+/** Zaken en plekken uit OpenStreetMap, volgens hun soort in de kaarttegels. */
+enum class Spot(val label: String, val color: Int, val glyph: Glyph, vararg kinds: String) {
+    FOOD("Eten en drinken", 0xD9363E, Glyph.FOOD, "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream"),
+    SHOPS("Winkels", 0xC96A00, Glyph.SHOP, "shop", "clothing_store", "grocery", "bakery", "butcher", "alcohol_shop", "bicycle", "music", "car"),
+    FIRMS("Bedrijven", 0x52606D, Glyph.FIRM, "office", "bank", "atm", "post", "pharmacy", "dentist", "doctors", "hospital", "hairdresser", "laundry", "veterinary", "fuel"),
+    FUN("Vrije tijd", 0x8E44AD, Glyph.TICKET, "museum", "theatre", "cinema", "art_gallery", "attraction", "castle", "stadium", "swimming_pool", "sports_centre", "library", "lodging", "zoo", "theme_park", "escape_game", "golf", "campsite");
+    val kinds = kinds.toList()
+}
 enum class Relief(val label: String) { SHADE("Reliëfschaduw"), LINES("Hoogtelijnen") }
 
 /** Een kaartlaag met onderdelen: de schakelaar van de laag zelf, en welke [parts] erbij horen als ze aanstaat. */
@@ -22,7 +30,8 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 /** Alles wat de kaart toont. Enkel een ander thema of een andere ondergrond vraagt een nieuwe stijl; de rest is zichtbaar of niet. */
 data class Look(
     val dark: Boolean, val base: BaseMap, val rail: Boolean = false, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
-    val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet()
+    val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet(),
+    val spots: Set<Spot> = emptySet()
 ) {
     fun sameStyle(other: Look?) = other != null && other.dark == dark && other.base == base
 }

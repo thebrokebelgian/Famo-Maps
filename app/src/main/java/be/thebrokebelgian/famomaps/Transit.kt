@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 enum class Ride(val label: String, val glyph: Glyph, /** Kleur als de vervoerder er geen geeft. */ val color: Int, val stand: String) {
     WALK("Te voet", Glyph.WALK, 0x7C858C, ""), BIKE("Fiets", Glyph.BIKE, 0x8A63B8, ""),
-    TRAIN("Trein", Glyph.TRAIN, 0x006C35, "spoor"), TRAM("Tram", Glyph.TRAM, 0xB4487E, "perron"), METRO("Metro", Glyph.TRAM, 0x1E6FB8, "perron"),
+    TRAIN("Trein", Glyph.TRAIN, 0xC2570C, "spoor"), TRAM("Tram", Glyph.TRAM, 0xB4487E, "perron"), METRO("Metro", Glyph.TRAM, 0x1E6FB8, "perron"),
     BUS("Bus", Glyph.BUS, 0xB56A00, "perron"), COACH("Autocar", Glyph.BUS, 0x6F6250, "perron"), FERRY("Veer", Glyph.FERRY, 0x3B78B5, "kade"), OTHER("Rit", Glyph.BUS, 0x55606A, "perron");
 
     val onFoot: Boolean get() = this == WALK || this == BIKE

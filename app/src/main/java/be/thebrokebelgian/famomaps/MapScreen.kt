@@ -140,6 +140,15 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
                 style.withImage(MapStyle.badgeImage(o), badge, middle, middle, org.maplibre.android.maps.ImageContent(4 * d, 3 * d, 16 * d, 17 * d))
             }
         }
+        Spot.entries.forEach { s ->
+            style.withImage(MapStyle.spotImage(s), image(26f) { c, p ->
+                p.color = 0xFFFFFFFF.toInt(); c.drawCircle(13f, 13f, 13f, p)
+                p.color = 0xFF000000.toInt() or s.color; c.drawCircle(13f, 13f, 11.5f, p)
+                c.translate(5.2f, 5.2f); c.scale(.65f, .65f)
+                p.color = 0xFFFFFFFF.toInt(); p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 2.2f; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND
+                c.drawPath(androidx.core.graphics.PathParser.createPathFromPathData(s.glyph.path), p)
+            })
+        }
         return style
     }
 

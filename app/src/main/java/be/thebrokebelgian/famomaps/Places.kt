@@ -17,6 +17,20 @@ import org.json.JSONObject
 
 /** Nederlandse namen voor de soorten uit OpenStreetMap. */
 object Kinds {
+    /** Zaken waar mensen reviews over schrijven. */
+    private val firms = mapOf(
+        "restaurant" to "Restaurant", "fast_food" to "Snackbar", "cafe" to "Café", "bar" to "Bar", "pub" to "Café", "beer" to "Café", "nightclub" to "Nachtclub", "ice_cream" to "IJssalon",
+        "supermarket" to "Supermarkt", "grocery" to "Voedingswinkel", "convenience" to "Buurtwinkel", "bakery" to "Bakkerij", "butcher" to "Slagerij", "greengrocer" to "Groentewinkel", "deli" to "Delicatessenzaak",
+        "chocolate" to "Chocolatier", "confectionery" to "Snoepwinkel", "alcohol_shop" to "Drankwinkel", "alcohol" to "Drankwinkel", "wine" to "Wijnwinkel", "beverages" to "Drankwinkel", "department_store" to "Warenhuis", "marketplace" to "Markt",
+        "shop" to "Winkel", "clothing_store" to "Kledingwinkel", "clothes" to "Kledingwinkel", "shoes" to "Schoenenwinkel", "jewelry" to "Juwelier", "gift" to "Cadeauwinkel", "interior_decoration" to "Interieurwinkel", "furniture" to "Meubelwinkel",
+        "optician" to "Opticien", "cosmetics" to "Cosmeticawinkel", "beauty" to "Schoonheidssalon", "mobile_phone" to "Telefoonwinkel", "electronics" to "Elektronicawinkel", "books" to "Boekhandel", "florist" to "Bloemenwinkel", "toys" to "Speelgoedwinkel",
+        "sports" to "Sportwinkel", "doityourself" to "Doe-het-zelfzaak", "hardware" to "Doe-het-zelfzaak", "bicycle" to "Fietswinkel", "antiques" to "Antiekzaak", "copyshop" to "Copyshop", "car" to "Autozaak", "car_repair" to "Garage", "music" to "Muziekwinkel", "travel_agency" to "Reisbureau",
+        "office" to "Kantoor", "company" to "Bedrijf", "lawyer" to "Advocaat", "estate_agent" to "Vastgoedkantoor", "architect" to "Architect", "notary" to "Notaris", "insurance" to "Verzekeringskantoor", "employment_agency" to "Uitzendkantoor", "accountant" to "Boekhouder", "it" to "IT-bedrijf", "government" to "Overheidsdienst",
+        "hairdresser" to "Kapper", "laundry" to "Wasserette", "doctors" to "Dokter", "dentist" to "Tandarts", "veterinary" to "Dierenarts", "pharmacy" to "Apotheek", "hospital" to "Ziekenhuis", "bank" to "Bank", "post_office" to "Postkantoor", "fuel" to "Tankstation",
+        "hotel" to "Hotel", "hostel" to "Hostel", "guest_house" to "Gastenverblijf", "lodging" to "Overnachting", "camp_site" to "Camping", "campsite" to "Camping", "museum" to "Museum", "theatre" to "Theater", "cinema" to "Bioscoop", "gallery" to "Galerie", "art_gallery" to "Galerie", "arts_centre" to "Cultuurcentrum",
+        "library" to "Bibliotheek", "attraction" to "Bezienswaardigheid", "castle" to "Kasteel", "stadium" to "Stadion", "swimming_pool" to "Zwembad", "sports_centre" to "Sportcentrum", "zoo" to "Dierentuin", "theme_park" to "Pretpark", "escape_game" to "Escaperoom", "golf" to "Golfterrein")
+    private val rated = firms.values.toSet()
+    fun rated(detail: String) = detail.substringBefore(",") in rated
     private val names = mapOf(
         "station" to "Station", "halt" to "Halte", "tram_stop" to "Tramhalte", "bus_stop" to "Bushalte", "yard" to "Rangeerstation", "junction" to "Aansluiting",
         "city" to "Stad", "town" to "Stad", "village" to "Dorp", "hamlet" to "Gehucht", "suburb" to "Wijk", "neighbourhood" to "Buurt", "quarter" to "Wijk",
@@ -27,6 +41,7 @@ object Kinds {
         "castle" to "Kasteel", "viewpoint" to "Uitzichtpunt", "drinking_water" to "Drinkwater", "toilets" to "Toilet", "library" to "Bibliotheek", "theatre" to "Theater",
         "cinema" to "Bioscoop", "peak" to "Top", "shop" to "Winkel", "clothing_store" to "Kledingwinkel", "bank" to "Bank", "post" to "Post", "house" to "Adres",
         "residential" to "Straat", "street" to "Straat", "locality" to "Plaats", "district" to "Wijk", "county" to "Streek", "state" to "Regio", "country" to "Land")
+        .plus(firms)
     /** De eerste soort die we kennen, anders gewoon "Plek". */
     fun label(vararg kinds: String?): String = kinds.firstNotNullOfOrNull { names[it] } ?: "Plek"
 }
@@ -133,6 +148,9 @@ class Store(context: Context) {
     var ov: Pick<Ov>
         get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.entries.toSet())
         set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).apply()
+    var spots: Pick<Spot>
+        get() = Pick(prefs.getBoolean("zaken", false), parts<Spot>("zaakdelen") ?: Spot.entries.toSet())
+        set(v) = prefs.edit().putBoolean("zaken", v.on).putString("zaakdelen", text(v.parts)).apply()
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()

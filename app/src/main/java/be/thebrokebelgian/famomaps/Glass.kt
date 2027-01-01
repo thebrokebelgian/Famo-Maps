@@ -60,7 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Vormgeving overgenomen van TCS Shift: zwevende capsules en rustig glas, hier met het groen van Organic Maps.
+// Vormgeving overgenomen van TCS Shift: zwevende capsules en rustig glas, hier met hemelblauw.
 
 val LocalBackdrop = staticCompositionLocalOf<Backdrop> { error("Geen backdrop") }
 
@@ -77,8 +77,8 @@ val Drawer = CubicBezierEasing(.32f, .72f, 0f, 1f)
 
 fun Modifier.scene(dark: Boolean): Modifier = drawWithCache {
     val base = Brush.linearGradient(
-        if (dark) listOf(Color(0xFF14181C), Color(0xFF1E2A26), Color(0xFF14181C)) else listOf(Color(0xFFF6F8F7), Color(0xFFE7EFEA), Color(0xFFF6F8F7)))
-    val glows = if (dark) listOf(Color(0xFF006C35), Color(0xFF24443A), Color(0xFF1F5E45)) else listOf(Color(0xFFB4DDC4), Color(0xFFD6E9DE), Color(0xFFC2E2D0))
+        if (dark) listOf(Color(0xFF14181C), Color(0xFF1C262E), Color(0xFF14181C)) else listOf(Color(0xFFF6F8FA), Color(0xFFE7EEF3), Color(0xFFF6F8FA)))
+    val glows = if (dark) listOf(Color(0xFF0B5C8A), Color(0xFF24404F), Color(0xFF1B5878)) else listOf(Color(0xFFB3DDF5), Color(0xFFD8EAF4), Color(0xFFC3E2F3))
     val centers = listOf(Offset(size.width * .12f, size.height * .12f), Offset(size.width * .94f, size.height * .48f), Offset(size.width * .15f, size.height * .92f))
     val brushes = glows.mapIndexed { i, c ->
         Brush.radialGradient(listOf(c.copy(alpha = if (dark) .62f else .80f), c.copy(alpha = 0f)), centers[i], size.maxDimension * if (i == 1) .48f else .40f)
@@ -200,7 +200,7 @@ fun FormButton(text: String, modifier: Modifier = Modifier, primary: Boolean = f
     val shape = RoundedCornerShape(24.dp)
     val padding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
     if (primary) Button(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
-        colors = ButtonDefaults.buttonColors(Famo.Green, Color.White, scheme.onSurface.copy(alpha = .12f), scheme.onSurface.copy(alpha = .38f))) {
+        colors = ButtonDefaults.buttonColors(accent, onAccent, scheme.onSurface.copy(alpha = .12f), scheme.onSurface.copy(alpha = .38f))) {
         Text(text, maxLines = 1)
     } else OutlinedButton(onClick, shaped, enabled, shape, interactionSource = source, contentPadding = padding,
         border = BorderStroke(1.dp, scheme.onSurface.copy(alpha = .30f)),
@@ -238,9 +238,9 @@ fun Choice(options: List<String>, selected: String, onSelect: (String) -> Unit) 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             val on = o == selected
-            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Green) else Modifier)
+            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(accent) else Modifier)
                 .selectable(on, role = Role.Tab) { onSelect(o) }.heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
-                Text(o, style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface)
+                Text(o, style = MaterialTheme.typography.labelLarge, color = if (on) onAccent else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -257,6 +257,10 @@ enum class Glyph(val path: String) {
     PIN("M12 21c-1.8 -4.5 -7 -6.5 -7 -11.5a7 7 0 0 1 14 0c0 5 -5.2 7 -7 11.5zM12 7.5a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4z"),
     TRAIN("M9 3h6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6a4 4 0 0 1 -4 -4v-6a4 4 0 0 1 4 -4zM5 10h14M8 18l-2 3M16 18l2 3"),
     RAIL("M8 3L5 21M16 3l3 18M7.2 8h9.6M6.5 13h11M5.7 18h12.6"),
+    FOOD("M7 3v6a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21V3c-2.500 2 -3 6 -2.500 10H17"),
+    SHOP("M5.5 8h13l1 12.5h-15zM8.5 10.5V7a3.500 3.500 0 0 1 7 0v3.500"),
+    FIRM("M4 8h16v11.500H4zM9 8V5h6v3M4 13h16"),
+    TICKET("M4 7h16v3.200a1.800 1.800 0 0 0 0 3.600V17H4v-3.200a1.800 1.800 0 0 0 0 -3.600zM14 7.500v9"),
     BIKE("M6 12.5a4 4 0 1 0 0 8a4 4 0 1 0 0 -8zM18 12.5a4 4 0 1 0 0 8a4 4 0 1 0 0 -8zM6 16.5L9.5 9h6L18 16.5M9.5 9l3.5 7.5H6M13 16.5L15.5 9M8 9h3M15.5 9L14.7 6H17"),
     WALK("M13 3.2a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0 -3.4zM12.5 9L11 14l3.5 3 1 4.5M11 14l-1.5 4L7 21.5M12.5 9L9 10.5 7.8 13.5M12.5 9l2.3 3 2.7 .8"),
     BUS("M7 4h10a2.500 2.500 0 0 1 2.500 2.500V17h-15V6.500A2.500 2.500 0 0 1 7 4zM4.500 11.500h15M7.500 17v2.500M16.500 17v2.500M8 14.300h.1M16 14.300h.1"),

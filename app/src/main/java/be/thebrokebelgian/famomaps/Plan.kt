@@ -136,9 +136,9 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Travel.entries.forEach { t ->
                 val on = plan.travel == t
-                Row(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Green) else Modifier).selectable(on, role = Role.RadioButton) { ui.travel(t) }.heightIn(min = 46.dp),
+                Row(Modifier.weight(1f).field().then(if (on) Modifier.background(accent) else Modifier).selectable(on, role = Role.RadioButton) { ui.travel(t) }.heightIn(min = 46.dp),
                     Arrangement.Center, Alignment.CenterVertically) {
-                    val ink = if (on) Color.White else MaterialTheme.colorScheme.onSurface
+                    val ink = if (on) onAccent else MaterialTheme.colorScheme.onSurface
                     Icon(t.glyph, 22.dp, ink); Spacer(Modifier.width(8.dp)); Text(t.label, style = MaterialTheme.typography.labelLarge, color = ink)
                 }
             }
@@ -242,8 +242,8 @@ private fun RouteRow(f: Flavour, r: Route, on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Ways(route: Route) {
     val dark = isDark
-    val colors = mapOf(WayKind.PATH to (if (dark) Color(0xFF7FCB9D) else Color(0xFF2FA866)), WayKind.CALM to (if (dark) Color(0xFF2D8953) else Color(0xFF006C35)),
-        WayKind.STREET to Color(0xFF7C9CB8), WayKind.TRAFFIC to Color(0xFFE09A4F), WayKind.FERRY to Color(0xFF4A86C4))
+    val colors = mapOf(WayKind.PATH to (if (dark) Color(0xFF38BDF8) else Color(0xFF38A9E0)), WayKind.CALM to (if (dark) Color(0xFF0A80BF) else Color(0xFF02578A)),
+        WayKind.STREET to Color(0xFF9AA2A9), WayKind.TRAFFIC to Color(0xFFE09A4F), WayKind.FERRY to Color(0xFF8468D0))
     val shown = route.ways.filterValues { it >= 30 }
     if (shown.isEmpty()) return
     val total = shown.values.sum().toFloat()
@@ -321,8 +321,8 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().clip(shape).glass(30.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(Famo.Green), contentAlignment = Alignment.Center) {
-                    Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > (if (foot) 250 else 600)) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, Color.White, 2.3f)
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(accent), contentAlignment = Alignment.Center) {
+                    Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > (if (foot) 250 else 600)) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
                 }
                 Column(Modifier.weight(1f)) {
                     val far = p != null && p.onRoute && !p.arrived && p.toNext > (if (foot) 250 else 600)
@@ -426,8 +426,8 @@ fun VoiceCard(ui: Ui) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (i, name) ->
                             val on = name == current
-                            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Green) else Modifier).selectable(on, role = Role.RadioButton) { ui.chooseVoice(name); speaker?.choose(name); sample() }.heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
-                                Text("Stem ${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface)
+                            Box(Modifier.weight(1f).field().then(if (on) Modifier.background(accent) else Modifier).selectable(on, role = Role.RadioButton) { ui.chooseVoice(name); speaker?.choose(name); sample() }.heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
+                                Text("Stem ${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (on) onAccent else MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

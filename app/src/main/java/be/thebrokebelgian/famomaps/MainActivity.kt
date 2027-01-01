@@ -70,6 +70,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var relief by mutableStateOf(store.relief); private set
     fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
     fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v }
+    var spots by mutableStateOf(store.spots); private set
+    fun pickSpots(v: Pick<Spot>) { spots = v; store.spots = v }
     fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }
 
     private val perrons = Perrons()

@@ -81,7 +81,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, Rail.TRACKS in ui.rail.shown, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief)
+    val look = Look(dark, ui.base, Rail.TRACKS in ui.rail.shown, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
@@ -150,8 +150,8 @@ private fun Tabs(ui: Ui, backdrop: com.kyant.backdrop.Backdrop) {
                 }
             }
         }
-        LiquidButton(onClick = { ui.tab = Tab.MAP; ui.planTo(ui.selected) }, backdrop = backdrop, surfaceColor = Famo.Green.copy(alpha = .88f),
-            modifier = Modifier.size(56.dp).semantics { contentDescription = "Route plannen" }) { Icon(Glyph.ROUTE, 24.dp, Color.White, 2f) }
+        LiquidButton(onClick = { ui.tab = Tab.MAP; ui.planTo(ui.selected) }, backdrop = backdrop, surfaceColor = accent.copy(alpha = .88f),
+            modifier = Modifier.size(56.dp).semantics { contentDescription = "Route plannen" }) { Icon(Glyph.ROUTE, 24.dp, onAccent, 2f) }
     }
 }
 
@@ -293,11 +293,20 @@ private fun PlaceCard(ui: Ui, p: Place) {
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.select(null) }.semantics { contentDescription = "Sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
         }
         if (isStop(p)) { val overlay = LocalOverlay.current; FormButton("Vertrektijden", Modifier.fillMaxWidth()) { overlay.show { DeparturesModal(ui, p, overlay::close) } } }
+        if (Kinds.rated(p.detail)) { val context = LocalContext.current; FormButton("Reviews op Google Maps", Modifier.fillMaxWidth()) { if (!openReviews(context, p)) ui.say("Geen app gevonden om Google Maps te openen.") } }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton(if (saved) "Vergeten" else "Bewaren", Modifier.weight(1f)) { ui.toggleSaved(p) }
             FormButton("Route", Modifier.weight(1f), primary = true) { ui.planTo(p) }
         }
     }
+}
+
+/** Zoekt de zaak in Google Maps, rond de plek waar ze ligt. Zonder die app in de browser. */
+private fun openReviews(context: android.content.Context, p: Place): Boolean {
+    val name = android.net.Uri.encode(p.name)
+    val at = "%.6f,%.6f".format(java.util.Locale.ROOT, p.at.lat, p.at.lon)
+    fun open(uri: String, app: String?) = try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).setPackage(app)); true } catch (_: android.content.ActivityNotFoundException) { false }
+    return open("geo:$at?z=18&q=$name", "com.google.android.apps.maps") || open("https://www.google.com/maps/search/$name/@$at,18z", null)
 }
 
 @Composable
@@ -324,6 +333,8 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
         if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
+        ToggleRow("Zaken en plekken", ui.spots.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Spot.SHOPS.color.toLong())) }) { ui.pickSpots(ui.spots.turn(it, Spot.entries)) }
+        if (ui.spots.on) Spot.entries.chunked(2).forEach { row -> Parts(row, ui.spots.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.spots.flip(it)) } }
         ToggleRow("Spoorweglaag", ui.rail.on, "Infrastructuur en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }) { ui.pickRail(ui.rail.turn(it, Rail.entries)) }
         if (ui.rail.on) {
             Parts(Rail.entries, ui.rail.shown, { it.label }, { if (it == Rail.TRACKS) Famo.Rail else accent }) { ui.pickRail(ui.rail.flip(it)) }
