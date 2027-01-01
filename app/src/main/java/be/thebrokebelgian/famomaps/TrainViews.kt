@@ -105,7 +105,7 @@ private fun StopList(ui: Ui, t: Train, spot: Spot?, tint: Color, ride: Ride = Ri
             val gone = if (spot != null) i < spot.next && (spot.moving || i < spot.next - 1) else Instant.now() > t.end
             val ink = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.onSurface
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(78.dp).padding(vertical = 4.dp)) {
+                Column(Modifier.width(56.dp).padding(vertical = 4.dp)) {
                     val times = listOfNotNull(s.arrival?.clock(), s.departure?.clock()).distinct()
                     times.forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 18.sp), color = if (s.delay >= 1 && !gone) late else ink) }
                 }

@@ -258,13 +258,13 @@ class TrainFeed {
             val l = legs.first()
             val timed = stops.filter { it.arrival != null || it.departure != null }
             if (timed.size < 2 || path.size < 2) throw JSONException("Rit zonder haltes")
-            return Train(id, l.text("displayName") ?: l.text("routeShortName") ?: "Trein", TrainKind.of(l.getString("mode")) ?: TrainKind.REGIONAL, legs.last().text("headsign") ?: timed.last().name, l.text("agencyName"),
+            return Train(id, l.text("displayName") ?: l.text("routeShortName") ?: "Trein", TrainKind.of(l.getString("mode")) ?: TrainKind.REGIONAL, legs.last().text("headsign")?.let(Latin::of) ?: timed.last().name, l.text("agencyName"),
                 timed, path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"),
                 number = l.text("tripShortName")?.takeIf { n -> n.all(Char::isDigit) } ?: Regex("\\d+").findAll(l.text("displayName").orEmpty()).lastOrNull()?.value)
         }
 
         private fun stop(o: JSONObject, a: Instant? = o.time("arrival"), d: Instant? = o.time("departure"), pa: Instant? = o.time("scheduledArrival"), pd: Instant? = o.time("scheduledDeparture")) =
-            Stop(o.optString("name"), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"), Transit.nmbs(o.text("stopId")), Transit.stopNumber(o.text("stopId")))
+            Stop(Latin.of(o.optString("name")), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"), Transit.nmbs(o.text("stopId")), Transit.stopNumber(o.text("stopId")))
         private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
         private fun JSONObject.time(key: String): Instant? = text(key)?.let(Instant::parse)
     }

@@ -6,6 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FamoTest {
+    @Test fun elkeStemEenKeer() {
+        assertEquals("de standaardkeuze van Google is een van de twee", listOf("nl-be-x-bed-local", "nl-be-x-bec-local"), Speaker.distinct(listOf("nl-BE-language", "nl-be-x-bec-local", "nl-be-x-bed-local")))
+        assertEquals(listOf("nl-BE-language"), Speaker.distinct(listOf("nl-BE-language"))); assertEquals(listOf("a", "b"), Speaker.distinct(listOf("a", "b")))
+    }
     @Test fun tegelsKloppen() {
         // Gent, Korenmarkt.
         assertEquals(TileId(14, 8361, 5481), Geo.tiles(Box(51.0541, 3.7222, 51.0541, 3.7222), 14).single())

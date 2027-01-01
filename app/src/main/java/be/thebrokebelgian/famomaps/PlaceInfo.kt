@@ -39,7 +39,7 @@ data class PlaceInfo(val hours: String?, val phone: String?, val site: String?, 
                 "Vegetarisch".takeIf { t.text("diet:vegetarian") in listOf("yes", "only") }, "Rolstoeltoegankelijk".takeIf { t.text("wheelchair") == "yes" }, "Beperkt rolstoeltoegankelijk".takeIf { t.text("wheelchair") == "limited" })
             return PlaceInfo(tag("opening_hours"), tag("phone", "contact:phone", "contact:mobile")?.substringBefore(";")?.trim(),
                 tag("website", "contact:website", "url")?.substringBefore(";")?.trim()?.let { if ("://" in it) it else "https://$it" }?.takeIf { it.startsWith("http") },
-                listOfNotNull(street, listOfNotNull(a.text("postcode"), town).joinToString(" ").ifBlank { null }).joinToString(", ").ifBlank { null }, extras, a.text("country_code"), area(a))
+                listOfNotNull(street, listOfNotNull(a.text("postcode"), town).joinToString(" ").ifBlank { null }).joinToString(", ").ifBlank { null }?.let(Latin::of), extras, a.text("country_code"), area(a))
         }
         private fun area(a: JSONObject): String? = listOfNotNull(a.text("road") ?: a.text("pedestrian"), listOf("city", "town", "village", "municipality").firstNotNullOfOrNull { a.text(it) }).joinToString(", ").ifBlank { null }
         /** Straat en gemeente uit het antwoord op "wat ligt hier". */
@@ -79,11 +79,11 @@ class PlaceInfos {
         return turn.withLock {
             if (key in known) return@withLock known[key]
             val d = .002
-            val url = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder().addQueryParameter("q", p.name).addQueryParameter("format", "jsonv2")
+            val url = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder().addQueryParameter("q", p.own ?: p.name).addQueryParameter("format", "jsonv2")
                 .addQueryParameter("viewbox", "%.5f,%.5f,%.5f,%.5f".format(Locale.ROOT, p.at.lon - d * 1.5, p.at.lat - d, p.at.lon + d * 1.5, p.at.lat + d)).addQueryParameter("bounded", "1")
                 .addQueryParameter("extratags", "1").addQueryParameter("addressdetails", "1").addQueryParameter("accept-language", "nl").addQueryParameter("limit", "8").build()
             try {
-                PlaceInfo.read(ask(url), p.name, p.at).also { if (known.size > 200) known.clear(); known[key] = it }
+                PlaceInfo.read(ask(url), p.own ?: p.name, p.at).also { if (known.size > 200) known.clear(); known[key] = it }
             } catch (_: IOException) { null } catch (_: JSONException) { null }
         }
     }

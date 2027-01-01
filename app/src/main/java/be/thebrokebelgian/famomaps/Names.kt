@@ -4,7 +4,7 @@ import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Kleine lezer voor vectortegels: enkel lijnen met een naam uit één laag. */
+/** Kleine lezer voor vectortegels: lijnen met een naam uit één laag, en namen omzetten naar Latijns schrift. */
 object VectorTile {
     class Line(val name: String, /** x en y afwisselend, van 0 tot 1 binnen de tegel. */ val points: FloatArray)
 
@@ -23,6 +23,83 @@ object VectorTile {
         val out = ArrayList<Line>()
         val tile = Reader(data)
         while (tile.more()) { val t = tile.varint().toInt(); if (t shr 3 == 3) read(tile.sub(), layer, key, out) else tile.skip(t and 7) }
+        return out
+    }
+
+    /** Waar een naam in ons schrift kan staan, beste eerst. */
+    private val LATIN = listOf("name:nl", "name:latin", "name:en", "name_en", "name_int", "int_name", "name:fr", "name:de", "name:ja_rm", "name:ja-Latn", "name:ko_rm", "name:ko-Latn")
+    /** Japanse namen in kana: die zeggen hoe je ze uitspreekt, de gewone tekens niet. */
+    private val SPOKEN = listOf("name:ja-Hira", "name:ja_kana", "name:ja-Kana")
+    /** Onder deze sleutel blijft de naam in het eigen schrift bewaard, om een zaak mee op te zoeken. */
+    const val OWN = "eigen"
+
+    private class Writer { val out = java.io.ByteArrayOutputStream()
+        fun varint(v: Long) { var x = v; while (x and 127L.inv() != 0L) { out.write((x and 127 or 128).toInt()); x = x ushr 7 }; out.write(x.toInt()) }
+        fun bytes(field: Int, b: ByteArray, at: Int = 0, n: Int = b.size) { varint((field shl 3 or 2).toLong()); varint(n.toLong()); out.write(b, at, n) }
+        fun raw(b: ByteArray, at: Int, end: Int) = out.write(b, at, end - at)
+    }
+
+    /** Dezelfde tegel, maar met elke naam in Latijns schrift. Staat er niets in een ander schrift, dan krijg je [data] zelf terug. */
+    fun latin(data: ByteArray): ByteArray {
+        val w = Writer(); var changed = false; val tile = Reader(data)
+        while (tile.more()) {
+            val from = tile.at; val t = tile.varint().toInt()
+            val layer = if (t shr 3 == 3) tile.sub() else { tile.skip(t and 7); null }
+            val new = layer?.let { latin(it) }
+            if (new != null) { changed = true; w.bytes(3, new) } else w.raw(data, from, tile.at)
+        }
+        return if (changed) w.out.toByteArray() else data
+    }
+    private fun latin(r: Reader): ByteArray? {
+        val keys = ArrayList<String>(); val values = ArrayList<String?>(); val features = ArrayList<Reader>(); val w = Writer()
+        while (r.more()) {
+            val from = r.at; val t = r.varint().toInt()
+            when (t shr 3) {
+                2 -> { features += r.sub(); continue }
+                3 -> keys += r.text()
+                4 -> { val v = r.sub(); var s: String? = null; while (v.more()) { val k = v.varint().toInt(); if (k shr 3 == 1) s = v.text() else v.skip(k and 7) }; values += s }
+                else -> r.skip(t and 7)
+            }
+            w.raw(r.b, from, r.at)
+        }
+        val name = keys.indexOf("name")
+        if (name < 0 || values.none { it != null && Latin.foreign(it) }) return null
+        val latin = LATIN.map(keys::indexOf).filter { it >= 0 }; val spoken = SPOKEN.map(keys::indexOf).filter { it >= 0 }
+        val own = keys.size; var count = values.size; var changed = false
+        val added = HashMap<String, Int>()
+        for (f in features) {
+            val start = f.at; val tags = ArrayList<Int>(); val rest = Writer()
+            while (f.more()) {
+                val from = f.at; val t = f.varint().toInt()
+                if (t shr 3 == 2) { val g = f.sub(); while (g.more()) tags += g.varint().toInt() } else { f.skip(t and 7); rest.raw(f.b, from, f.at) }
+            }
+            fun value(key: Int): String? = (0 until tags.size - 1 step 2).firstOrNull { tags[it] == key }?.let { values.getOrNull(tags[it + 1]) }?.takeIf { it.isNotBlank() }
+            val at = (0 until tags.size - 1 step 2).firstOrNull { tags[it] == name }
+            val old = at?.let { values.getOrNull(tags[it + 1]) }
+            val new = if (old == null || !Latin.foreign(old)) null else latin.firstNotNullOfOrNull { k -> value(k)?.takeIf { !Latin.foreign(it) } } ?: Latin.of(spoken.firstNotNullOfOrNull(::value) ?: old).takeIf { it != old }
+            if (new == null) { w.bytes(2, f.b, start, f.end - start); continue }
+            changed = true
+            tags += own; tags += tags[at!! + 1]
+            tags[at + 1] = added.getOrPut(new) { count++ }
+            val packed = Writer().also { p -> tags.forEach { p.varint(it.toLong()) } }.out.toByteArray()
+            w.bytes(2, Writer().also { it.bytes(2, packed); rest.out.toByteArray().let { b -> it.raw(b, 0, b.size) } }.out.toByteArray())
+        }
+        if (!changed) return null
+        w.bytes(3, OWN.toByteArray())
+        added.entries.sortedBy { it.value }.forEach { (s, _) -> w.bytes(4, Writer().also { it.bytes(1, s.toByteArray()) }.out.toByteArray()) }
+        return w.out.toByteArray()
+    }
+
+    /** Alle waarden van [key] in een laag, voor de tests. */
+    internal fun texts(data: ByteArray, layer: String, key: String): List<String> {
+        val out = ArrayList<String>(); val tile = Reader(data)
+        while (tile.more()) { val t = tile.varint().toInt(); if (t shr 3 != 3) { tile.skip(t and 7); continue }
+            val r = tile.sub(); val keys = ArrayList<String>(); val values = ArrayList<String?>(); val features = ArrayList<Reader>(); var name = ""
+            while (r.more()) { val k = r.varint().toInt(); when (k shr 3) { 1 -> name = r.text(); 2 -> features += r.sub(); 3 -> keys += r.text()
+                4 -> { val v = r.sub(); var s: String? = null; while (v.more()) { val x = v.varint().toInt(); if (x shr 3 == 1) s = v.text() else v.skip(x and 7) }; values += s }
+                else -> r.skip(k and 7) } }
+            if (name == layer) for (f in features) while (f.more()) { val k = f.varint().toInt(); if (k shr 3 == 2) { val g = f.sub(); while (g.more()) { val a = g.varint().toInt(); val b = g.varint().toInt(); if (keys[a] == key) values[b]?.let(out::add) } } else f.skip(k and 7) }
+        }
         return out
     }
 

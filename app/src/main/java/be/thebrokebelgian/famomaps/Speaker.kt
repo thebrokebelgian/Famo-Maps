@@ -100,6 +100,14 @@ class Speaker(private val context: Context, private var preferred: String?) {
             .sortedWith(compareBy({ it.isNetworkConnectionRequired }, { -it.quality }, { it.name }))
             // Een stem die internet nodig heeft, valt onderweg stil. Die gebruiken we enkel als er geen andere is.
             .let { found -> found.filter { !it.isNetworkConnectionRequired }.ifEmpty { found } }
+            .let { found -> distinct(found.map { it.name }).map { n -> found.first { it.name == n } } }
+
+        /**
+         * Google zet naast de echte stemmen een "nl-BE-language" in de lijst: dat is geen stem apart, maar de standaardkeuze die naar stem "bed" wijst.
+         * Die laten we weg. De stem erachter komt vooraan, zodat wie nooit iets koos dezelfde stem blijft horen.
+         */
+        fun distinct(names: List<String>): List<String> = names.filter { !it.endsWith("-language", true) }.ifEmpty { return names }
+            .let { real -> if (real.size == names.size) real else real.sortedBy { "-bed-" !in it } }
 
         /** Opent het scherm waar je stemmen downloadt. */
         fun install(context: Context): Boolean {

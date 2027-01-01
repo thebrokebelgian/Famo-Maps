@@ -84,8 +84,8 @@ class Search {
             val town = (areas.lastOrNull { it.optBoolean("default") } ?: areas.filter { it.optInt("adminLevel") in 7..8 }.lastOrNull())?.text("name")
             val kind = when (r.text("type")) { "STOP" -> if (r.optJSONArray("modes")?.toString()?.contains("RAIL") == true) "Station" else "Halte"; "ADDRESS" -> null; else -> r.text("category")?.let { Kinds.label(it.replace(Regex("_\\d+$"), "")) }?.takeIf { it != "Plek" } }
             val country = r.text("country")?.takeIf { it != "BE" }?.let { Locale("", it).getDisplayCountry(Locale.forLanguageTag("nl-BE")) }
-            Place(name, listOfNotNull(kind, street?.takeIf { it != name }, listOfNotNull(r.text("zip"), town).joinToString(" ").takeIf { it.isNotBlank() && it != name }, country)
-                .distinct().joinToString(", "), Point(r.getDouble("lat"), r.getDouble("lon")))
+            Place(Latin.of(name), listOfNotNull(kind, street?.takeIf { it != name }?.let(Latin::of), listOfNotNull(r.text("zip"), town?.let(Latin::of)).joinToString(" ").takeIf { it.isNotBlank() && it != name }, country)
+                .distinct().joinToString(", "), Point(r.getDouble("lat"), r.getDouble("lon")), own = name.takeIf(Latin::foreign))
         }
 
         /** Dezelfde plek uit twee bronnen tonen we één keer. */
@@ -177,10 +177,10 @@ class Store(context: Context) {
 
     companion object {
         fun encode(places: List<Place>): String = JSONArray(places.map {
-            JSONObject().put("id", it.id).put("naam", it.name).put("detail", it.detail).put("lat", it.at.lat).put("lon", it.at.lon)
+            JSONObject().put("id", it.id).put("naam", it.name).put("detail", it.detail).put("lat", it.at.lat).put("lon", it.at.lon).put("eigen", it.own ?: JSONObject.NULL)
         }).toString()
         fun decode(json: String): List<Place> = JSONArray(json).let { a ->
-            (0 until a.length()).map { a.getJSONObject(it) }.map { Place(it.getString("naam"), it.getString("detail"), Point(it.getDouble("lat"), it.getDouble("lon")), it.getLong("id")) }
+            (0 until a.length()).map { a.getJSONObject(it) }.map { o -> val name = o.getString("naam"); Place(Latin.of(name), o.getString("detail"), Point(o.getDouble("lat"), o.getDouble("lon")), o.getLong("id"), if (o.isNull("eigen")) name.takeIf(Latin::foreign) else o.getString("eigen")) }
         }
     }
 }

@@ -133,7 +133,10 @@ class Tiles(private val store: TileStore) : Interceptor {
     }
 
     /** Leeg betekent: hier bestaat geen tegel. Een [IOException] betekent: nu niet te krijgen. */
-    fun load(layer: Layer, t: TileId, keep: Boolean = false): ByteArray = if (!layer.covers(t)) ByteArray(0) else cached("${layer.id}/${t.z}/${t.x}/${t.y}", layer.days, keep) { url(layer, t) }
+    fun load(layer: Layer, t: TileId, keep: Boolean = false): ByteArray = if (!layer.covers(t)) ByteArray(0) else cached("${layer.id}/${t.z}/${t.x}/${t.y}", layer.days, keep) { url(layer, t) }.let { d ->
+        // Bewaard blijft de tegel zoals hij is; de namen zetten we pas om als iemand hem leest.
+        if (layer != Layer.BASE || keep || d.isEmpty()) d else try { VectorTile.latin(d) } catch (_: IOException) { d } catch (_: RuntimeException) { d }
+    }
 
     /** Fonts voor offline gebruik: Latijn en Latijn uitgebreid volstaan voor onze landen. */
     fun keepFonts() = MapStyle.FONTS.forEach { f -> FONT_RANGES.forEach { r ->

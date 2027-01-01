@@ -52,7 +52,7 @@ fun GooglePage(p: Place, tab: GoogleTab, area: suspend (Place) -> String?, modif
 }
 
 /** De naam staat los van de opmaak van de coördinaten: gecodeerd bevat hij zelf procenttekens. */
-fun googlePage(p: Place, area: String? = null): String = "https://www.google.com/maps/search/" + java.net.URLEncoder.encode(listOfNotNull(p.name, area).joinToString(", "), "UTF-8") + "/@" + "%.6f,%.6f".format(Locale.ROOT, p.at.lat, p.at.lon) + ",18z?hl=nl"
+fun googlePage(p: Place, area: String? = null): String = "https://www.google.com/maps/search/" + java.net.URLEncoder.encode(listOfNotNull(p.own ?: p.name, area).joinToString(", "), "UTF-8") + "/@" + "%.6f,%.6f".format(Locale.ROOT, p.at.lat, p.at.lon) + ",18z?hl=nl"
 
 /** Wat we na elkaar proberen. Met de straat erbij vindt Google de juiste vestiging van een keten; kent hij de straat anders, dan enkel de naam rond deze plek. */
 fun googlePages(p: Place, area: String?): List<String> = listOfNotNull(area?.let { googlePage(p, it) }, googlePage(p))

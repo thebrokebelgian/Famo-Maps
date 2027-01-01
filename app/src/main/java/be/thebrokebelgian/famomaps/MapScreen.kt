@@ -44,7 +44,7 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 
 /** Een plek op de kaart. [id] is enkel gevuld voor bewaarde plekken. */
-data class Place(val name: String, val detail: String, val at: Point, val id: Long = 0)
+data class Place(val name: String, val detail: String, val at: Point, val id: Long = 0, /** De naam in het eigen schrift, als dat niet het onze is. Daarmee zoeken we de zaak op. */ val own: String? = null)
 
 enum class Follow { OFF, NORTH, HEADING }
 
@@ -217,7 +217,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
         onTap(hit?.let {
             val p = it.geometry() as org.maplibre.geojson.Point
-            Place(it.title()!!, it.text("stand") ?: listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code"), it.text("lijnen")?.let(::served)).joinToString(", "), Point(p.latitude(), p.longitude()))
+            Place(it.title()!!, it.text("stand") ?: listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code"), it.text("lijnen")?.let(::served)).joinToString(", "), Point(p.latitude(), p.longitude()), own = it.text(VectorTile.OWN))
         })
     }
     private fun Feature.text(key: String): String? = if (hasNonNullValueForProperty(key)) getStringProperty(key) else null

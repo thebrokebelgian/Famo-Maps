@@ -134,7 +134,7 @@ class Transit {
             val shape = o.optJSONObject("legGeometry")
             val path = shape?.let { decode(it.getString("points"), it.optInt("precision", 6)) }.orEmpty()
             val from = halt(o.getJSONObject("from"), true); val to = halt(o.getJSONObject("to"), false)
-            return Leg(ride, line(o, ride), o.text("headsign"), o.text("agencyName"), color(o, ride),
+            return Leg(ride, line(o, ride), o.text("headsign")?.let(Latin::of), o.text("agencyName"), color(o, ride),
                 from.copy(time = from.time ?: Instant.parse(o.getString("startTime"))), to.copy(time = to.time ?: Instant.parse(o.getString("endTime"))),
                 o.optJSONArray("intermediateStops").objects().map { halt(it, true) }, path.ifEmpty { listOf(from.at, to.at) }, o.optBoolean("realTime"), o.optBoolean("cancelled"), o.optDouble("distance", 0.0),
                 o.optJSONArray("alerts").objects().mapNotNull { it.text("headerText") }.distinct(), o.text("tripId"), number(o))
@@ -146,7 +146,7 @@ class Transit {
             fun planned(key: String) = at("scheduled" + key.replaceFirstChar { it.uppercase() })
             val track = o.text("track"); val before = o.text("scheduledTrack")
             // Het perron staat bij De Lijn ook al in de naam; één keer volstaat.
-            val name = o.optString("name").let { n -> if (track != null) n.removeSuffix(" perron $track") else n }
+            val name = o.optString("name").let { n -> if (track != null) n.removeSuffix(" perron $track") else n }.let(Latin::of)
             return Halt(name, Point(o.getDouble("lat"), o.getDouble("lon")), track, at(a) ?: at(b), planned(a) ?: planned(b), track != null && before != null && track != before, o.optBoolean("cancelled"),
                 nmbs(o.text("stopId")), stopNumber(o.text("stopId")))
         }
@@ -168,7 +168,7 @@ class Transit {
         /** Met [merge] staat een trein die uit twee bronnen komt er maar één keer in. */
         fun departures(json: String, merge: Boolean = true): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
             val ride = Ride.of(o.getString("mode"))
-            Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
+            Departure(ride, line(o, ride), o.text("headsign")?.let(Latin::of) ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
         }.filter { it.halt.time != null }.sortedBy { it.halt.time }.let { if (merge) unique(it) else it }
 
         /**

@@ -351,6 +351,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private var downloading: Job? = null
 
     init {
+        // Android kent de regels sinds versie 10; op oudere toestellen blijft enkel Thais omgezet.
+        if (android.os.Build.VERSION.SDK_INT >= 29) Latin.engine = Script::latin
         control.onTap = { select(it) }
         control.onTrain = { id -> if (plan == null && Nav.state == null) { select(null); tracker.tap(id) } }
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }

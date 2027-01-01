@@ -78,7 +78,7 @@ object Drive {
     fun number(text: String): String? = NUMBER.find(text.trim())?.let { it.groupValues[1] + it.groupValues[2] }
     /** De naam zoals je ze zegt: een Europees nummer voor een snelweg, anders de straatnaam, anders het nummer. */
     private fun road(names: JSONArray?): String? {
-        val all = (0 until (names?.length() ?: 0)).map { names!!.getString(it).trim() }.filter { it.isNotEmpty() }
+        val all = (0 until (names?.length() ?: 0)).map { Latin.of(names!!.getString(it).trim()) }.filter { it.isNotEmpty() }
         val numbers = all.mapNotNull(::number)
         return numbers.firstOrNull { it.startsWith("E") } ?: all.firstOrNull { number(it) == null } ?: numbers.firstOrNull()
     }
