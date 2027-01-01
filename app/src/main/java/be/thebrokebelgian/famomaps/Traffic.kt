@@ -27,10 +27,10 @@ class Site(val at: Point, val course: Double, val ids: IntArray)
 
 /** Een vertraagd stuk op een route, in meter van de start. [speed] in km/u, [delay] in seconden. */
 data class Jam(val from: Double, val to: Double, val speed: Int, val delay: Int)
-data class Spot(val kind: Hazard, val from: Double, val to: Double)
+data class Notice(val kind: Hazard, val from: Double, val to: Double)
 
 /** Het verkeer op één route. [measured]: over hoeveel meter er live snelheden zijn. */
-class RoadState(val jams: List<Jam>, val spots: List<Spot>, val measured: Double) {
+class RoadState(val jams: List<Jam>, val spots: List<Notice>, val measured: Double) {
     /** Vertraging vanaf [along], in seconden. In een file telt enkel wat nog komt. */
     fun delay(along: Double = 0.0): Int = jams.sumOf { j -> if (j.to <= along) 0.0 else j.delay * (j.to - maxOf(along, j.from)) / (j.to - j.from) }.toInt()
     /** Als de meldingen of de metingen er niet waren, zeggen we niets over het verkeer. */
@@ -241,21 +241,21 @@ object Traffic {
         val spots = reports.filter { (it.since == null || it.since <= now) && (it.until == null || it.until > now) }.flatMap { r -> r.lines.mapNotNull { line -> spot(track, r.kind, line) } }
             .groupBy { it.kind }.values.flatMap { same ->
                 // Eén ongeval of werf komt vaak in enkele stukken na elkaar.
-                same.sortedBy { it.from }.fold(ArrayList<Spot>()) { out, s -> val l = out.lastOrNull(); if (l != null && s.from - l.to < 1000) out[out.lastIndex] = l.copy(to = maxOf(l.to, s.to)) else out += s; out }
+                same.sortedBy { it.from }.fold(ArrayList<Notice>()) { out, s -> val l = out.lastOrNull(); if (l != null && s.from - l.to < 1000) out[out.lastIndex] = l.copy(to = maxOf(l.to, s.to)) else out += s; out }
             }.sortedBy { it.from }
         return RoadState(jams.filter { it.delay >= 20 }, spots, measured)
     }
 
-    private fun spot(track: Track, kind: Hazard, line: List<Point>): Spot? {
+    private fun spot(track: Track, kind: Hazard, line: List<Point>): Notice? {
         // Bij één punt kennen we de richting niet. Ligt het links naast je rijbaan, dan is het de andere kant van de snelweg.
-        if (line.size == 1) return if (kind in setOf(Hazard.CLOSED, Hazard.LANES, Hazard.WORKS)) null else track.find(line[0], 30.0)?.takeIf { it.second > -7 }?.let { Spot(kind, it.first, it.first) }
+        if (line.size == 1) return if (kind in setOf(Hazard.CLOSED, Hazard.LANES, Hazard.WORKS)) null else track.find(line[0], 30.0)?.takeIf { it.second > -7 }?.let { Notice(kind, it.first, it.first) }
         val hits = line.mapIndexedNotNull { i, p ->
             val a = line[maxOf(0, i - 1)]; val b = line[minOf(line.lastIndex, i + 1)]
             if (a == b) null else track.find(p, 30.0, Geo.bearing(a, b))
         }.filter { it.second > -12 }
         if (hits.size < 2 || hits.size < line.size / 2.0) return null
         val from = hits.minOf { it.first }; val to = hits.maxOf { it.first }
-        return if (hits.last().first > hits.first().first) Spot(kind, from, to) else null
+        return if (hits.last().first > hits.first().first) Notice(kind, from, to) else null
     }
     private const val REACH = 1500.0
 
