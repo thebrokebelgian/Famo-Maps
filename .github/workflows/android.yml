@@ -86,8 +86,43 @@ jobs:
           path: app/src/main/assets/ov.pmtiles
           compression-level: 0
           retention-days: 7
+  uitstap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Maand voor de cache
+        id: maand
+        run: echo "nu=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: app/src/main/assets/uitstap.json
+          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*') }}
+          # Nog geen kaart van deze maand: dan ligt die van vorige maand klaar als reserve.
+          restore-keys: uitstap-
+      - run: python3 tools/uitstap.py --test
+      - name: Perronkanten halen uit OpenStreetMap
+        id: bouw
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool python3-pyosmium
+          # Geofabrik is soms even onbereikbaar: telkens een minuut wachten en opnieuw proberen.
+          printf 'retry-connrefused\nretry-all-errors\nretry-delay = 60\n' > ~/.curlrc
+          if tools/uitstap.sh; then echo "nieuw=ja" >> "$GITHUB_OUTPUT"
+          elif [ -s app/src/main/assets/uitstap.json ]; then echo "::warning::Perronkanten bouwen lukte niet; die van vorige maand blijft in gebruik."
+          else exit 1; fi
+      - uses: actions/cache/save@v4
+        if: steps.bouw.outputs.nieuw == 'ja'
+        with:
+          path: app/src/main/assets/uitstap.json
+          key: uitstap-${{ steps.maand.outputs.nu }}-${{ hashFiles('tools/uitstap.*') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uitstap
+          path: app/src/main/assets/uitstap.json
+          retention-days: 7
   build:
-    needs: [knopen, ov]
+    needs: [knopen, ov, uitstap]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -98,6 +133,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ov
+          path: app/src/main/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: uitstap
           path: app/src/main/assets
       - uses: actions/setup-java@v5
         with:
@@ -131,5 +170,5 @@ jobs:
       - run: |
           mv FamoMaps-debug/app-debug.apk FamoMaps.apk
           gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Testversie" --notes ""
-          gh release upload test FamoMaps.apk knopen/knopen.bin knopen/knopen.pmtiles ov/ov.pmtiles --clobber
+          gh release upload test FamoMaps.apk knopen/knopen.bin knopen/knopen.pmtiles ov/ov.pmtiles uitstap/uitstap.json --clobber
           gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren."
