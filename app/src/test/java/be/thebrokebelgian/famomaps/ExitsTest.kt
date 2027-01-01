@@ -13,7 +13,7 @@ class ExitsTest {
         assertEquals(ExitSide.LEFT, exits.side(east.reversed(), stop, "5"))
         assertEquals(ExitSide.LEFT, exits.side(east, stop, "6"))
         assertEquals(ExitSide.BOTH, exits.side(east, stop, "21"))
-        assertEquals(ExitSide.RIGHT, exits.side(east, stop, "5A"))
+        assertEquals(ExitSide.RIGHT, exits.side(east, stop, "5a")); assertEquals(ExitSide.RIGHT, exits.side(east, stop, "5 A-C"))
     }
     @Test fun zwijgtBijTwijfel() {
         assertNull(exits.side(east, stop, null)); assertNull(exits.side(east, stop, "9"))

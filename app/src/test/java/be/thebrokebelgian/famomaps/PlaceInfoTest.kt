@@ -43,13 +43,21 @@ class PlaceInfoTest {
         for (name in listOf("100% Puur", "Café 't Hoekje & Co", "50%d %s %.6f", "B/W #1?", "Crêperie", "寿司", "%")) googlePage(Place(name, "", at)).let { assertTrue(it, it.endsWith("/@51.050000,3.720000,18z?hl=nl") && " " !in it) }
     }
 
+    @Test fun juisteVestiging() {
+        val at = Point(51.05, 3.72); val p = Place("Panos", "Bakkerij", at)
+        assertEquals(listOf("https://www.google.com/maps/search/Panos%2C+Veldstraat%2C+Gent/@51.050000,3.720000,18z?hl=nl", googlePage(p)), googlePages(p, "Veldstraat, Gent")); assertEquals(1, googlePages(p, null).size)
+        assertEquals(Point(51.0501, -3.7202), googleSpot("https://www.google.com/maps/place/Panos/@51.1,3.9,17z/data=!3m1!4b1!4m6!3m5!1s0x47:0x1!8m2!3d51.0501!4d-3.7202!16s%2Fg%2F1?hl=nl"))
+        assertNull(googleSpot("https://www.google.com/maps/search/Panos/@51.05,3.72,18z")); assertNull(googleSpot("https://www.google.com/maps/place/Panos/@51.1,3.9,17z"))
+        assertEquals("Korenmarkt, Gent", PlaceInfo.here("""{"address":{"road":"Korenmarkt","city":"Gent"}}""")); assertNull(PlaceInfo.here("""{"error":"x"}"""))
+    }
+
     @Test fun leestPlek() {
         val json = """[{"lat":"51.06","lon":"3.72","name":"Pakhuis","extratags":{"opening_hours":"24/7"}},
             {"lat":"51.0533","lon":"3.7217","name":"Pakhuis","extratags":{"opening_hours":"Tu-Sa 12:00-14:30","contact:phone":"+32 9 223 55 55;+32 9 1","website":"www.pakhuis.be","cuisine":"french;xyz","wheelchair":"yes","outdoor_seating":"no"},
              "address":{"road":"Schuurkenstraat","house_number":"4","postcode":"9000","city":"Gent","country_code":"be"}},
             {"lat":"51.0533","lon":"3.7217","name":"Ander","extratags":{"phone":"1"}}]"""
         val i = PlaceInfo.read(json, "Pakhuis", Point(51.0532, 3.7216))!!
-        assertEquals(PlaceInfo("Tu-Sa 12:00-14:30", "+32 9 223 55 55", "https://www.pakhuis.be", "Schuurkenstraat 4, 9000 Gent", listOf("Frans", "Rolstoeltoegankelijk"), "be"), i)
+        assertEquals(PlaceInfo("Tu-Sa 12:00-14:30", "+32 9 223 55 55", "https://www.pakhuis.be", "Schuurkenstraat 4, 9000 Gent", listOf("Frans", "Rolstoeltoegankelijk"), "be", "Schuurkenstraat, Gent"), i)
         assertNull(PlaceInfo.read(json, "Bestaat Niet", Point(51.0532, 3.7216))); assertNull(PlaceInfo.read("[]", "Pakhuis", Point(51.0, 3.7)))
         assertTrue(PlaceInfo.read("""[{"lat":"51.0","lon":"3.7","name":"X","extratags":null}]""", "X", Point(51.0, 3.7))!!.isEmpty)
     }

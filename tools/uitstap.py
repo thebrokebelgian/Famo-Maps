@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Aan welke kant het perron ligt, per spoor in elk Belgisch station, uit OSM.
+"""Aan welke kant het perron ligt, per spoor in elk station, uit OSM.
 
-Gebruik: uitstap.py sporen.pbf uitstap.json
+Gebruik: uitstap.py uitstap.json land.pbf...
 Uitvoer: een rij per station: [breedte, lengte, {spoor: [richting, kant]}]. De richting is in graden vanaf het noorden;
 kant is L of R voor wie in die richting rijdt, en B als er aan beide kanten een perron ligt. Wat niet zeker is, staat er niet in.
 """
@@ -13,12 +13,18 @@ from collections import defaultdict
 
 REACH = 5.0  # meter van het midden van het spoor tot het perron; het perron achter het spoor ernaast ligt verder
 CELL = 40.0
-REF = re.compile(r"^\d{1,2}[A-Za-z]?$")
+REF = re.compile(r"^(\d{1,3})[A-Za-z]?$|^([A-Z])$")
 
 
 def refs(text):
     """"5;6", "5-6" en "5/6" zijn twee sporen."""
-    return [r.strip().upper() for r in re.split(r"[;,/+\-–]", text or "") if REF.match(r.strip())]
+    out = []
+    for part in re.split(r"[;,/+\-–]", text or ""):
+        # 4a en 4b zijn twee helften van spoor 4. In Frankrijk heten sporen ook A of B.
+        m = REF.match(part.strip())
+        if m and (m[1] or m[2]) not in out:
+            out.append(m[1] or m[2])
+    return out
 
 
 def cross(p, q, a, b):
@@ -239,11 +245,11 @@ def test():
     # Eilandperron zonder enig gekend spoor: niet gokken.
     a, b = line(0), line(10)
     assert build(at, [(a, None), (b, None)], [(box(2, 8), ["1", "2"])], [], [(150.0, 5.0)]) == {}
-    assert refs("5;6") == ["5", "6"] and refs("3a") == ["3A"] and refs("Kiss&Ride") == []
+    assert refs("5;6") == ["5", "6"] and refs("3a") == ["3"] and refs("4a;4b") == ["4"] and refs("A") == ["A"] and refs("Kiss&Ride") == []
     print("uitstap: in orde")
 
 
-def main(source, target):
+def country(source):
     import osmium
 
     class Read(osmium.SimpleHandler):
@@ -284,22 +290,37 @@ def main(source, target):
 
     o = Read()
     o.apply_file(source)
-    k = math.cos(math.radians(50.7)) * 111_195
+    # Per land een eigen schaal: de lengtegraden liggen in het noorden dichter bij elkaar.
+    k = math.cos(math.radians(sum(s[0] for s in o.stations) / len(o.stations))) * 111_195
     flat = {n: (x * k, y * 111_195) for n, (x, y) in o.at.items()}
     shapes = [([[flat[n] for n in line if n in flat] for line in lines], r) for lines, r in o.platforms]
     shapes += [([[flat[n] for n in o.ways[w] if n in flat] for w in ways if w in o.ways], r) for ways, r in o.rel]
     got = build(flat, o.rails, shapes, o.stops, [(lon * k, lat * 111_195) for lat, lon, _ in o.stations])
     rows = [[round(o.stations[s][0], 5), round(o.stations[s][1], 5), v] for s, v in sorted(got.items())]
-    with open(target, "w") as f:
-        json.dump(rows, f, separators=(",", ":"))
     total = sum(len(v) for v in got.values())
     print(f"{len(o.stations)} stations, {len(o.platforms) + len(o.rel)} perrons ({sum(bool(r) for _, r in shapes)} met nummer), {len(o.stops)} stopplaatsen met nummer, {sum(r is not None for _, r in o.rails)} sporen met nummer")
     print(f"gekend: {total} sporen in {len(got)} stations; kanten " + ", ".join(f"{c} {sum(x[1] == c for v in got.values() for x in v.values())}" for c in "LRB"))
-    for name in ("Gent-Sint-Pieters", "Antwerpen-Centraal", "Brussel-Zuid", "Brussel-Centraal", "Brussel-Noord", "Leuven", "Mechelen", "Brugge", "Liège-Guillemins", "Antwerpen-Berchem", "Kortrijk", "Aalst"):
+    for name in ("Gent-Sint-Pieters", "Antwerpen-Centraal", "Brussel-Zuid", "Brussel-Centraal", "Brussel-Noord", "Leuven", "Mechelen", "Brugge", "Liège-Guillemins", "Antwerpen-Berchem", "Kortrijk", "Roosendaal", "Amsterdam Centraal", "Utrecht Centraal", "Den Haag HS", "Deventer", "Berlin Hauptbahnhof", "Köln Hauptbahnhof", "Luxembourg", "Gare de Lille-Flandres", "Strasbourg-Ville"):
         for s, v in got.items():
             if name in o.stations[s][2]:
                 print(" ", o.stations[s][2], dict(sorted(v.items(), key=lambda i: (len(i[0]), i[0]))))
-    if total < 300:
+    return rows
+
+
+def main(target, *sources):
+    rows = []
+    for s in sources:
+        print("==", s.split("/")[-1])
+        rows += country(s)
+    # Grensstations staan in twee uittreksels; de rij met de meeste sporen telt.
+    best = {}
+    for r in rows:
+        key = (round(r[0], 4), round(r[1], 4))
+        if key not in best or len(best[key][2]) < len(r[2]):
+            best[key] = r
+    with open(target, "w") as f:
+        json.dump(sorted(best.values(), key=lambda r: r[:2]), f, separators=(",", ":"))
+    if sum(len(r[2]) for r in best.values()) < 3000:
         sys.exit("Te weinig sporen gevonden")
 
 

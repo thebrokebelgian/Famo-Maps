@@ -304,7 +304,9 @@ private fun PlaceCard(ui: Ui, p: Place) {
     val here = remember(p) { ui.control.position() }
     val saved = ui.places.any { it.id == p.id && p.id != 0L }
     var failed by remember { mutableStateOf(false) }
-    val google = ui.reviews && Kinds.rated(p.detail) && !failed
+    /** Google kent deze zaak niet, of enkel een vestiging ergens anders. */
+    var lost by remember { mutableStateOf(false) }
+    val google = ui.reviews && Kinds.rated(p.detail) && !failed && !lost
     var big by remember { mutableStateOf(false) }
     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     // Even wachten: springt de kaart naar deze plek, dan eerst dat.
@@ -320,13 +322,14 @@ private fun PlaceCard(ui: Ui, p: Place) {
         }
         if (isStop(p)) { val overlay = LocalOverlay.current; FormButton("Vertrektijden", Modifier.fillMaxWidth()) { overlay.show { DeparturesModal(ui, p, overlay::close) } } }
         if (Kinds.known(p.detail) && !google) PlaceDetails(ui, p)
+        if (lost) Detail("Google Maps toont op deze plek geen zaak met deze naam.")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton(if (saved) "Vergeten" else "Bewaren", Modifier.weight(1f)) { ui.toggleSaved(p) }
             FormButton("Route", Modifier.weight(1f), primary = true) { ui.planTo(p) }
         }
         if (google) {
             Choice(GoogleTab.entries.map { it.label }, ui.googleTab.label) { t -> ui.pick(GoogleTab.entries.first { it.label == t }) }
-            GooglePage(p, ui.googleTab, Modifier.fillMaxWidth().height(height * if (big) .54f else .36f)) { failed = true }
+            GooglePage(p, ui.googleTab, ui.infos::area, Modifier.fillMaxWidth().height(height * if (big) .54f else .36f), { lost = true }) { failed = true }
             if (ui.googleTab == GoogleTab.HOURS) PlaceDetails(ui, p, true)
         }
     }
@@ -542,7 +545,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak, gezocht op naam en straat. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }

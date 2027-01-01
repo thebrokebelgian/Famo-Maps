@@ -7,15 +7,16 @@ import org.json.JSONObject
 
 enum class ExitSide(val words: String) { LEFT("links"), RIGHT("rechts"), BOTH("beide kanten") }
 
-/** Aan welke kant het perron ligt als een trein aankomt. Gebouwd uit OpenStreetMap, enkel voor België. */
+/** Aan welke kant het perron ligt als een trein aankomt. Gebouwd uit OpenStreetMap, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. */
 class Exits(private val stations: List<Station>) {
     class Station(val at: Point, /** Per spoor een richting in graden en de kant van het perron als je die richting uit rijdt. */ val tracks: Map<String, Pair<Int, ExitSide>>)
 
     /** [path] is het traject van de trein. Null zodra er twijfel is: liever niets dan de verkeerde deur. */
     fun side(path: List<Point>, stop: Point, track: String?): ExitSide? {
-        val name = track?.trim()?.uppercase() ?: return null
+        // "4a" en "10 D-F" zijn stukken van spoor 4 en 10.
+        val name = track?.trim()?.uppercase()?.let { Regex("^\\d{1,3}").find(it)?.value ?: it } ?: return null
         val station = stations.minByOrNull { Geo.metres(it.at, stop) }?.takeIf { Geo.metres(it.at, stop) < 500 } ?: return null
-        val (course, side) = station.tracks[name] ?: station.tracks[name.trimEnd { it.isLetter() }] ?: return null
+        val (course, side) = station.tracks[name] ?: return null
         if (side == ExitSide.BOTH) return side
         val angle = Traffic.turn(arriving(path, stop) ?: return null, course.toDouble())
         return if (angle < 55) side else if (angle > 125) (if (side == ExitSide.LEFT) ExitSide.RIGHT else ExitSide.LEFT) else null
