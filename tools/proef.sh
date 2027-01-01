@@ -54,11 +54,12 @@ b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[0]) if m else None
 print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
 adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
-begin /tmp/trein.xml; tikop "Trein zoeken"; sleep 16; foto zoek; deel "ES 400"; sleep 14; tikop Haltes; sleep 25; foto haltes; leeft "haltelijst"
-begin tools/proef.xml; tikop Instellingen; sleep 2; tikop Kaart; sleep 2; foto tandwiel
-plaats 3.7216 51.0533; sed 's/<map>/<map><string name="vervoer">CAR<\/string>/' tools/proef.xml > /tmp/auto.xml
-begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text Gent-Sint-Pieters; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 30; foto plan; tikop Start; sleep 6; plaats 3.7216 51.0533; sleep 3
-adb shell input keyevent 4; sleep 3; foto vraag; tikop Doorgaan; sleep 2; foto door; adb shell input keyevent 4; sleep 2; tikop Stoppen; sleep 4; foto gestopt; leeft "terugknop"
+sed 's/zaken" value="true"/zaken" value="false"/; s/17.6/15.6/' tools/proef.xml > /tmp/pad.xml; begin /tmp/pad.xml; foto paden; leeft "paden"
+sed 's/LIGHT/DARK/' /tmp/pad.xml > /tmp/pad2.xml; begin /tmp/pad2.xml; foto donker; leeft "donker"
+plaats 3.7252 51.0543; (for _ in $(seq 90); do "$ANDROID_HOME/platform-tools/adb" emu geo fix 3.7252 51.0543 >/dev/null; sleep 1; done) &
+sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string>/' tools/proef.xml > /tmp/ov.xml
+begin /tmp/ov.xml; tik 215 85; sleep 3; adb shell input text Antwerpen-Centraal; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 22; foto ov; tikop Voorkeuren; sleep 3; tikop Trein; sleep 1; tikop Bus; sleep 1; foto keuze; tikop Klaar; sleep 22; foto zonder; leeft "uitsluiten"
+begin /tmp/trein.xml; tikop "Trein zoeken"; sleep 16; deel "ES 4"; sleep 14; tikop Haltes; sleep 25; foto haltes; leeft "haltelijst"
 adb logcat -d -v brief | grep -E "FamoSpoor|FamoRoute" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
