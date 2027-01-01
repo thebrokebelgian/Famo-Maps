@@ -65,7 +65,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val snackbar = SnackbarHostState()
 
     private val perrons = Perrons()
-    val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, ::say) }
+    private val direct = Direct(perrons)
+    val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, direct, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set
@@ -206,7 +207,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun prefer(c: TransitChoice) { if (c == choice) return; choice = c; store.transit = c; plan?.takeIf { it.travel == Travel.TRANSIT }?.let(::change) }
     fun openJourney(j: Journey) {
         journey = j
-        viewModelScope.launch { perrons.fill(j).let { full -> if (journey === j) swap(j, full) } }
+        viewModelScope.launch { direct.fill(j).let { full -> if (journey === j) swap(j, full) } }
     }
     private fun swap(old: Journey, new: Journey) { journey = new; plan = plan?.let { p -> p.copy(journeys = p.journeys.map { if (it === old) new else it }) } }
     fun closeJourney() { journey = null }
@@ -214,7 +215,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     suspend fun refreshJourney(): Boolean {
         val old = journey ?: return false
         return try {
-            val new = perrons.fill(transit.refresh(old))
+            val new = direct.fill(transit.refresh(old))
             if (journey === old) swap(old, new)
             true
         } catch (_: IOException) { false } catch (_: org.json.JSONException) { false }
@@ -233,7 +234,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
         }
     }
-    suspend fun departures(p: Place): List<Departure> = perrons.fill(transit.departures(p.at))
+    suspend fun departures(p: Place): List<Departure> = direct.fill(transit.departures(p.at))
 
     private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
 

@@ -36,13 +36,13 @@ enum class Ride(val label: String, val glyph: Glyph, /** Kleur als de vervoerder
 }
 
 data class Halt(val name: String, val at: Point, val track: String?, val time: Instant?, val planned: Instant?, val trackChanged: Boolean = false, val skipped: Boolean = false,
-                /** Stationsnummer van de NMBS, als deze halte uit hun gegevens komt. */ val station: String? = null) {
+                /** Stationsnummer van de NMBS, als deze halte uit hun gegevens komt. */ val station: String? = null, /** Haltenummer zoals de vervoerder het gebruikt. */ val id: String? = null) {
     val delay: Int get() = if (time != null && planned != null) Duration.between(planned, time).toMinutes().toInt() else 0
 }
 
 class Leg(val ride: Ride, val line: String, val towards: String?, val company: String?, val color: Int, val from: Halt, val to: Halt, val stops: List<Halt>,
           val path: List<Point>, val live: Boolean, val cancelled: Boolean, val metres: Double, val alerts: List<String>, val trip: String?, val number: String? = null) {
-    fun copy(from: Halt = this.from, to: Halt = this.to, live: Boolean = this.live, cancelled: Boolean = this.cancelled) = Leg(ride, line, towards, company, color, from, to, stops, path, live, cancelled, metres, alerts, trip, number)
+    fun copy(from: Halt = this.from, to: Halt = this.to, live: Boolean = this.live, cancelled: Boolean = this.cancelled, stops: List<Halt> = this.stops) = Leg(ride, line, towards, company, color, from, to, stops, path, live, cancelled, metres, alerts, trip, number)
     val minutes: Int get() = if (from.time != null && to.time != null) Duration.between(from.time, to.time).toMinutes().toInt() else 0
 }
 
@@ -60,7 +60,7 @@ class Journey(val id: String, val start: Instant, val end: Instant, val transfer
 /** Eén bladzijde met reizen; met de cursors vraag je vroegere of latere. */
 class Journeys(val list: List<Journey>, val earlier: String?, val later: String?)
 
-data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null)
+data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null)
 
 /** Voorkeuren voor het openbaar vervoer. [slack] is extra overstaptijd in minuten. */
 data class TransitChoice(val bike: Boolean = false, val coaches: Boolean = true, val slack: Int = 0)
@@ -136,10 +136,11 @@ class Transit {
             // Het perron staat bij De Lijn ook al in de naam; één keer volstaat.
             val name = o.optString("name").let { n -> if (track != null) n.removeSuffix(" perron $track") else n }
             return Halt(name, Point(o.getDouble("lat"), o.getDouble("lon")), track, at(a) ?: at(b), planned(a) ?: planned(b), track != null && before != null && track != before, o.optBoolean("cancelled"),
-                nmbs(o.text("stopId")))
+                nmbs(o.text("stopId")), stopNumber(o.text("stopId")))
         }
 
         private fun line(o: JSONObject, ride: Ride) = if (ride.onFoot) "" else (o.text("displayName") ?: o.text("routeShortName") ?: o.text("tripShortName") ?: ride.label)
+        fun stopNumber(stopId: String?): String? = stopId?.substringAfterLast('_')
         /** Stationsnummer als de halte uit de gegevens van de NMBS komt. */
         fun nmbs(stopId: String?): String? = stopId?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("8\\d{6}").find(it)?.value }
         private fun number(o: JSONObject) = (o.text("tripShortName") ?: o.text("displayName"))?.let { Regex("\\d+").findAll(it).lastOrNull()?.value }
@@ -149,7 +150,7 @@ class Transit {
 
         fun departures(json: String): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
             val ride = Ride.of(o.getString("mode"))
-            Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o))
+            Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
         }.filter { it.halt.time != null }.sortedBy { it.halt.time }
 
         /** Gecodeerde lijn, zoals Google ze bedacht: telkens het verschil met het vorige punt. */

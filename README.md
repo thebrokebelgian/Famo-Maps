@@ -2,7 +2,7 @@
 
 Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en de kaartkleuren van MapTilers open stijl OSM Bright.
 
-## Wat er nu in zit (0.4.3)
+## Wat er nu in zit (0.5)
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëf en hoogtelijnen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem zegt welk nummer je volgt. Werkt offline.
@@ -22,6 +22,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
+- `Live.kt` leest de live bestanden (GTFS-Realtime) van Nederlandse vervoerders, SNCF en Rijsel. `Direct.kt` legt ze over de tijden van Transitous, dat als back-up dient. De Lijn, MIVB, TEC, DB, Parijs en Luxemburg geven hun gegevens enkel met een persoonlijke sleutel; daar blijft Transitous de bron.
 - `Perrons.kt` haalt sporen en live vertraging van NMBS-treinen bij iRail, want Transitous mist de meeste.
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
@@ -31,7 +32,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
 ## Bronnen
-OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
+OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, OpenOV, SNCF en ilévia (via transport.data.gouv.fr, ODbL), BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
 
 Sentinel-2 cloudless en Transitous zijn enkel voor niet-commercieel gebruik.
 

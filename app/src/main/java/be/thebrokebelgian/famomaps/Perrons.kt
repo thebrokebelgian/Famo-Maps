@@ -43,23 +43,6 @@ class Perrons {
     private val one = Mutex()
     private var asked = 0L
 
-    suspend fun fill(j: Journey): Journey {
-        val seen = j.legs.map { l -> if (l.ride != Ride.TRAIN || l.number == null) l else {
-            val from = fill(l.from, l.number, false); val to = fill(l.to, l.number, true)
-            l.copy(from ?: l.from, to ?: l.to, l.live || from != null || to != null, l.cancelled || from?.skipped == true || to?.skipped == true)
-        } }
-        // Kom je later aan, dan schuift ook het stappen erna op. Zo zien we of je de volgende overstap nog haalt.
-        var push = 0L
-        val legs = seen.mapIndexed { i, l ->
-            if (l.ride.onFoot) l.copy(l.from.later(push), l.to.later(push)) else { push = seconds(j.legs[i].to.time, l.to.time); l }
-        }
-        return j.copy(legs, j.end.plusSeconds(push))
-    }
-    private fun seconds(a: Instant?, b: Instant?) = if (a != null && b != null) b.epochSecond - a.epochSecond else 0
-    private fun Halt.later(s: Long) = if (s == 0L) this else copy(time = time?.plusSeconds(s))
-
-    suspend fun fill(list: List<Departure>): List<Departure> = list.map { if (it.ride == Ride.TRAIN && it.number != null) fill(it.halt, it.number, false)?.let { h -> it.copy(halt = h, live = true, cancelled = it.cancelled || h.skipped) } ?: it else it }
-
     /** Wat iRail weet over een GoVolta-trein in de Belgische stations: per halte het spoor en de vertraging. */
     suspend fun goVolta(t: Train): Map<String, Perron> {
         val out = HashMap<String, Perron>()
@@ -71,7 +54,7 @@ class Perrons {
     }
 
     /** De halte met spoor en live tijd, of null als iRail de trein niet kent. */
-    private suspend fun fill(h: Halt, number: String, arriving: Boolean): Halt? {
+    suspend fun fill(h: Halt, number: String, arriving: Boolean): Halt? {
         val time = h.planned ?: h.time ?: return null
         val p = board(h.station ?: return null, slot(time), arriving).find(number, time) ?: return null
         val known = p.name != "?"

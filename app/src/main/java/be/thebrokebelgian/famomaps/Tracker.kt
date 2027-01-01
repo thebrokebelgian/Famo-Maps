@@ -19,7 +19,7 @@ import org.json.JSONException
 class Dot(val id: String, val line: String, val kind: TrainKind, val spot: Spot, val delay: Int, val chosen: Boolean)
 
 /** Houdt bij welke treinen er rijden, zet ze elke seconde op hun plaats en volgt er eventueel één. */
-class Tracker(private val context: Context, private val scope: CoroutineScope, private val control: MapControl, private val store: Store, private val perrons: Perrons, private val say: (String) -> Unit) {
+class Tracker(private val context: Context, private val scope: CoroutineScope, private val control: MapControl, private val store: Store, private val perrons: Perrons, private val direct: Direct, private val say: (String) -> Unit) {
     private val feed = TrainFeed()
     private var volta: GoVolta? = null
     var on by mutableStateOf(store.trains); private set
@@ -45,7 +45,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
     /** Elke seconde, zolang de kaart zichtbaar is. */
     suspend fun tick() {
         val now = Instant.now()
-        if (on) { fetchIfNeeded(now); askBoards(now) }
+        if (on) { fetchIfNeeded(now); askBoards(now); askFiles() }
         if (busy) goVolta(now)
         refresh()
         val pick = chosen
@@ -83,7 +83,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
             try {
                 val precision = if (zoom >= 11) 5 else if (zoom >= 8) 4 else if (zoom >= 6.5) 3 else 2
                 val list = feed.around(box, wide, precision, now, if (zoom < 7) 150 else 120)
-                val ready = late.toMap().let { l -> withContext(Dispatchers.Default) { list.map { t -> l[t.id]?.let(t::late) ?: t } } }
+                val ready = list.map(::known)
                 if (on) { trains = ready; area = box; far = wide; fetchedAt = System.currentTimeMillis(); failed = false }
             } catch (e: IOException) { if (!failed) say(if (Net.offline(e)) "Treinen volgen lukt niet zonder internet." else "De treinserver antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true } catch (_: JSONException) { failed = true }
         }
@@ -91,7 +91,23 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
 
     /** Laatst gekende vertraging van NMBS-treinen, in seconden. Blijft gelden tot een volgend station iets anders zegt. */
     private val late = HashMap<String, Long>()
-    private fun known(t: Train) = late[t.id]?.let(t::late) ?: t
+    private fun known(t: Train) = late[t.id]?.let(t::late) ?: news[t.id]?.let { n -> with(Direct) { n.fill(t) } } ?: t
+    /** Laatste nieuws van Nederlandse en Franse vervoerders zelf, per rit. */
+    private var news = emptyMap<String, TripNews>()
+    private var filesAt = 0L
+    private var reading: Job? = null
+    /** Eén bestand bevat alle treinen van het land, dus dat halen we hoogstens om de twee minuten op en enkel als er zulke treinen zijn. */
+    private fun askFiles() {
+        val time = System.currentTimeMillis()
+        if (trains.isEmpty() || time - filesAt < 120_000 || reading?.isActive == true) return
+        filesAt = time
+        reading = scope.launch {
+            val rides = trains.mapNotNull { t -> Source.of(t.id, true)?.let { t.id to it } }
+            val files = rides.map { it.second.first }.distinct().associateWith { direct.file(it) }
+            news = withContext(Dispatchers.Default) { rides.mapNotNull { (id, where) -> files[where.first]?.find(where.second, id.take(8))?.let { id to it } }.toMap() }
+            trains = trains.let { all -> withContext(Dispatchers.Default) { all.map(::known) } }
+        }
+    }
     private var boardsAt = 0L
     private var asking: Job? = null
 
@@ -140,7 +156,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
     private suspend fun live(v: GoVolta, trains: List<Train>) = trains.forEach { t ->
         try {
             val known = rides[t.id]
-            val trip = if (known != null) feed.trip(known) else if (System.currentTimeMillis() - (missed[t.id] ?: 0) > 600_000) feed.goVolta(t).also { if (it == null) missed[t.id] = System.currentTimeMillis() } else null
+            val trip = (if (known != null) feed.trip(known) else if (System.currentTimeMillis() - (missed[t.id] ?: 0) > 600_000) feed.goVolta(t).also { if (it == null) missed[t.id] = System.currentTimeMillis() } else null)?.let { direct.ride(it) ?: it }
             if (trip != null) { rides[t.id] = trip.id; v.today(t.id, trip) }
         } catch (_: IOException) { } catch (_: JSONException) { }
         v.live(t.id, perrons.goVolta(t))
@@ -152,7 +168,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         refreshedAt = System.currentTimeMillis()
         refreshing = scope.launch {
             // Lukt het niet, dan rijdt de trein verder volgens de laatste tijden die we hebben.
-            try { val full = feed.trip(t.id).let { perrons.ride(it) ?: known(it) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
+            try { val full = feed.trip(t.id).let { direct.ride(it) ?: known(it) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
         }
     }
 

@@ -31,7 +31,7 @@ enum class TrainKind(val label: String, val color: Int) {
 }
 
 data class Stop(val name: String, val at: Point, val arrival: Instant?, val departure: Instant?, val plannedArrival: Instant? = arrival, val plannedDeparture: Instant? = departure,
-                val track: String? = null, val skipped: Boolean = false, /** Stationsnummer van de NMBS. */ val station: String? = null) {
+                val track: String? = null, val skipped: Boolean = false, /** Stationsnummer van de NMBS. */ val station: String? = null, /** Haltenummer zoals de vervoerder het gebruikt. */ val id: String? = null) {
     val delay: Int get() {
         fun late(real: Instant?, planned: Instant?) = if (real != null && planned != null) Duration.between(planned, real).toMinutes().toInt() else null
         return late(arrival, plannedArrival) ?: late(departure, plannedDeparture) ?: 0
@@ -241,7 +241,7 @@ class TrainFeed {
         }
 
         private fun stop(o: JSONObject, a: Instant? = o.time("arrival"), d: Instant? = o.time("departure"), pa: Instant? = o.time("scheduledArrival"), pd: Instant? = o.time("scheduledDeparture")) =
-            Stop(o.optString("name"), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"), Transit.nmbs(o.text("stopId")))
+            Stop(o.optString("name"), Point(o.getDouble("lat"), o.getDouble("lon")), a, d, pa ?: a, pd ?: d, o.text("track"), o.optBoolean("cancelled"), Transit.nmbs(o.text("stopId")), Transit.stopNumber(o.text("stopId")))
         private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
         private fun JSONObject.time(key: String): Instant? = text(key)?.let(Instant::parse)
     }
