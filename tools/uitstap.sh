@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bouwt uitstap.json (kant van het perron per spoor) in app/src/main/assets uit de OSM-uittreksels van Geofabrik.
+# Bouwt uitstap.json (kant van het perron per spoor) en lez.json (lage-emissiezones) in app/src/main/assets uit de OSM-uittreksels van Geofabrik.
 # Nodig: osmium-tool en python3 met het pakket osmium.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,9 +20,11 @@ for land in belgium netherlands luxembourg germany france; do
     echo "== $land $(date +%H:%M)"
     haal "$land" "$work/land.pbf"
     osmium tags-filter --no-progress -O -o "$work/$land.pbf" "$work/land.pbf" w/railway=rail nwr/railway=platform,platform_edge nwr/public_transport=platform n/public_transport=stop_position n/railway=station,halt,stop
+    osmium tags-filter --no-progress -O -o "$work/lez-$land.pbf" "$work/land.pbf" wr/boundary=low_emission_zone
     rm "$work/land.pbf"
 done
 mkdir -p app/src/main/assets
 python3 tools/uitstap.py "$work/uitstap.json" "$work"/{belgium,netherlands,luxembourg,germany,france}.pbf
-mv "$work/uitstap.json" app/src/main/assets/
-ls -l app/src/main/assets/uitstap.json
+python3 tools/lez.py "$work/lez.json" "$work"/lez-*.pbf
+mv "$work/uitstap.json" "$work/lez.json" app/src/main/assets/
+ls -l app/src/main/assets/{uitstap,lez}.json
