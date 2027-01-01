@@ -22,8 +22,9 @@ jobs:
         with:
           path: app/src/main/assets/ov.pmtiles
           key: ov-2027-01-${{ hashFiles('tools/ov.*') }}
-          fail-on-cache-miss: true
-      - run: gh release download test --dir app/src/main/assets --pattern 'spoor.pmtiles' --pattern 'knopen.*' && ls -l app/src/main/assets
+          # Is de nieuwe OV-kaart nog niet klaar, dan de vorige.
+          restore-keys: ov-2027-01-
+      - run: gh release download test --dir app/src/main/assets --pattern 'spoor.pmtiles' --pattern 'knopen.*' && ls -l app/src/main/assets && test -s app/src/main/assets/ov.pmtiles
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

@@ -62,14 +62,14 @@ class FamoTest {
     @Test fun zadelpuntGeeftTweeLijnen() = assertEquals(2, Contours.trace(floatArrayOf(5f, 15f, 15f, 5f), 2, 10).size)
 
     @Test fun elkeStijlIsVolledig() {
-        for (dark in listOf(true, false)) for (base in BaseMap.entries) for (rail in RailMode.entries + null) {
+        for (dark in listOf(true, false)) for (base in BaseMap.entries) for (rail in listOf(true, false)) {
             val style = JSONObject(MapStyle.json(Look(dark, base, rail)))
             val layers = style.getJSONArray("layers").let { a -> List(a.length()) { a.getJSONObject(it) } }
             assertEquals("unieke namen", layers.size, layers.map { it.getString("id") }.toSet().size)
             layers.forEach { l ->
                 if (l.has("source")) assertTrue(style.getJSONObject("sources").has(l.getString("source")))
                 val visible = l.optJSONObject("layout")?.optString("visibility") != "none"
-                if (l.getString("id").startsWith(MapStyle.RAIL_PREFIX)) assertEquals(l.getString("id"), rail != null && (l.getString("id") == "spoor-station" || l.getString("id").startsWith("spoor-${rail.name}-")), visible)
+                if (l.getString("id").startsWith(MapStyle.RAIL_PREFIX)) assertEquals(l.getString("id"), rail, visible)
             }
             if (base != BaseMap.SATELLITE) assertTrue(layers.any { it.getString("id") == MapStyle.ABOVE_CONTOURS })
         }
@@ -97,7 +97,7 @@ class FamoTest {
 
     @Test fun eigenLagenBotsenNietMetDeStijl() {
         for (dark in listOf(true, false)) for (base in BaseMap.entries) {
-            val o = org.json.JSONObject(MapStyle.json(Look(dark, base, RailMode.INFRA, Cycle.entries.toSet(), Ov.entries.toSet())))
+            val o = org.json.JSONObject(MapStyle.json(Look(dark, base, true, Cycle.entries.toSet(), Ov.entries.toSet())))
             val ids = o.getJSONArray("layers").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
             assertEquals("dubbele naam in de stijl", ids.size, ids.toSet().size)
             assertEquals(emptyList<String>(), MapControl.OWN.filter { it in ids || it in o.getJSONObject("sources").keys().asSequence() })
@@ -126,7 +126,7 @@ class FamoTest {
         .filter { it.optJSONObject("layout")?.optString("visibility") != "none" }.map { it.getString("id") }
 
     @Test fun elkOnderdeelApartTeSchakelen() {
-        val none = Look(true, BaseMap.TOPO, null, emptySet(), emptySet(), emptySet())
+        val none = Look(true, BaseMap.TOPO, false, emptySet(), emptySet(), emptySet())
         fun added(look: Look) = visible(look) - visible(none).toSet()
         assertEquals(listOf(MapStyle.CYCLE_PATHS), added(none.copy(cycle = setOf(Cycle.PATHS))))
         assertEquals(listOf("knoop-lijn", "knoop-punt", MapStyle.NODES), added(none.copy(cycle = setOf(Cycle.NODES))))
@@ -139,7 +139,7 @@ class FamoTest {
         // De hoogtelijnen voegt de kaart zelf toe, maar volgen dezelfde regel.
         assertEquals(listOf(true, false), listOf(setOf(Relief.LINES), setOf(Relief.SHADE)).map { MapStyle.visible("hoogtelijn-groot", none.copy(relief = it)) })
         assertNull(MapStyle.visible("water", none))
-        MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, RailMode.INFRA, emptySet(), Ov.entries.toSet()))) }
+        MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, true, emptySet(), Ov.entries.toSet()))) }
     }
 
     @Test fun laagOnthoudtHaarOnderdelen() {

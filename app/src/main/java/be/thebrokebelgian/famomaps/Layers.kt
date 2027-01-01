@@ -1,6 +1,7 @@
 package be.thebrokebelgian.famomaps
 
 enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Velo Antwerpen") }
+enum class Rail(val label: String) { TRACKS("Infrastructuur"), TRAINS("Rijdende treinen") }
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus") }
 enum class Relief(val label: String) { SHADE("Reliëfschaduw"), LINES("Hoogtelijnen") }
 
@@ -20,7 +21,7 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 
 /** Alles wat de kaart toont. Enkel een ander thema of een andere ondergrond vraagt een nieuwe stijl; de rest is zichtbaar of niet. */
 data class Look(
-    val dark: Boolean, val base: BaseMap, val rail: RailMode? = null, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
+    val dark: Boolean, val base: BaseMap, val rail: Boolean = false, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
     val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet()
 ) {
     fun sameStyle(other: Look?) = other != null && other.dark == dark && other.base == base

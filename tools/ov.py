@@ -13,6 +13,7 @@ from collections import defaultdict
 MODES = {"train": "TRAIN", "tram": "TRAM", "subway": "TRAM", "light_rail": "TRAM", "bus": "BUS", "trolleybus": "BUS"}
 STOPS = {"TRAM": "tram_stop", "BUS": "bus_stop"}
 PLATFORM = re.compile(r"\s*[,(]?\s*\b(perron|halte|quai|platform)\s+\w{1,3}\)?$", re.I)
+S_BAHN = re.compile(r"S\s?\d")
 APART = {"TRAIN": 600, "TRAM": 200, "BUS": 200}  # meter: dezelfde naam binnen deze afstand is één halte
 # Vanaf welke zoom iets in het bestand zit. Bussen pas dichtbij: anders is heel Vlaanderen één vlek.
 LINE_ZOOM = {"TRAIN": 6, "TRAM": 10, "BUS": 11}
@@ -40,6 +41,9 @@ def mode_of(tags):
     """De soort van een route-relatie, of None als ze niet (meer) rijdt."""
     if tags.get("type") != "route" or tags.get("state") == "proposed" or tags.get("disused") == "yes" or tags.get("abandoned") == "yes":
         return None
+    # De S-Bahn van Berlijn en Hamburg staat als light_rail, maar is voor een reiziger een trein.
+    if tags.get("route") == "light_rail" and S_BAHN.match(tags.get("ref", "")):
+        return "S_BAHN"
     return MODES.get(tags.get("route"))
 
 
@@ -92,10 +96,12 @@ def lines(served, ways):
 def merge(points):
     """points: [(soort, naam, nl, plaats, lijnen)]. Beide kanten van de straat en alle perrons worden één halte."""
     groups = defaultdict(list)
+    # Per vak van 0,02 graden: "Mairie" en "Kirche" bestaan duizenden keren, die niet allemaal met elkaar vergelijken.
+    cells = defaultdict(list)
     for kind, name, dutch, at, refs in points:
-        group = groups[(kind, name)]
         reach = APART[{"tram_stop": "TRAM", "bus_stop": "BUS"}.get(kind, "TRAIN")]
-        for g in group:
+        y, x = math.floor(at[0] * 50), math.floor(at[1] * 50)
+        for g in [g for dy in (0, -1, 1) for dx in (0, -1, 1) for g in cells.get((kind, name, y + dy, x + dx), ())]:
             if metres(g["at"], at) <= reach:
                 n = g["n"]
                 g["at"] = ((g["at"][0] * n + at[0]) / (n + 1), (g["at"][1] * n + at[1]) / (n + 1))
@@ -104,7 +110,9 @@ def merge(points):
                 g["nl"] = g["nl"] or dutch
                 break
         else:
-            group.append({"at": at, "n": 1, "refs": set(refs), "nl": dutch})
+            fresh = {"at": at, "n": 1, "refs": set(refs), "nl": dutch}
+            groups[(kind, name)].append(fresh)
+            cells[(kind, name, y, x)].append(fresh)
     for (kind, name), group in sorted(groups.items()):
         for g in group:
             props = {"naam": name, "soort": kind, "z": STOP_ZOOM[kind], "druk": len(g["refs"])}
@@ -122,6 +130,8 @@ def stop_kinds(tags, modes):
     if railway in ("station", "halt") and tags.get("station") not in ("subway", "light_rail", "tram", "miniature", "funicular", "monorail") and tags.get("train") != "no":
         return {railway}
     kinds = {STOPS[m] for m in modes if m in STOPS}
+    if "S_BAHN" in modes:
+        kinds.add("station")
     if tags.get("highway") == "bus_stop":
         kinds.add("bus_stop")
     if railway == "tram_stop":
@@ -141,7 +151,7 @@ def build(relations, ways, way_tags, nodes):
         refs = {ref} if 0 < len(ref) <= 8 else set()
         for kind, number, role in members:
             if kind == "w" and is_track(role, way_tags.get(number, {})):
-                served[(mode, number)] |= refs
+                served[("TRAIN" if mode == "S_BAHN" else mode, number)] |= refs
             elif kind == "n":
                 calls[number][mode] |= refs
     points = []
@@ -150,8 +160,8 @@ def build(relations, ways, way_tags, nodes):
         if not name:
             continue
         for kind in sorted(stop_kinds(tags, calls.get(number, {}))):
-            mode = {"tram_stop": "TRAM", "bus_stop": "BUS"}.get(kind)
-            refs = calls[number][mode] if mode and number in calls else set()
+            mode = {"tram_stop": "TRAM", "bus_stop": "BUS"}.get(kind, "S_BAHN")
+            refs = calls[number][mode] if number in calls else set()
             dutch = PLATFORM.sub("", tags.get("name:nl", "")).strip()
             points.append((kind, name, dutch if dutch != name else "", at, refs))
     yield from lines(served, ways)
@@ -183,7 +193,8 @@ def check(rows):
     """Een geslaagde bouw zegt niets over de inhoud: in deze steden moeten er echt haltes en lijnen zijn."""
     count = defaultdict(int)
     near = defaultdict(set)
-    places = {"Gent": (51.054, 3.722), "Brussel": (50.847, 4.353), "Antwerpen": (51.218, 4.409), "Utrecht": (52.090, 5.115), "Luxemburg": (49.606, 6.130)}
+    places = {"Gent": (51.054, 3.722), "Brussel": (50.847, 4.353), "Antwerpen": (51.218, 4.409), "Utrecht": (52.090, 5.115), "Luxemburg": (49.606, 6.130),
+              "Parijs": (48.853, 2.349), "Lyon": (45.760, 4.850), "Straatsburg": (48.580, 7.750), "Rijsel": (50.637, 3.063), "Keulen": (50.938, 6.957), "Berlijn": (52.520, 13.405), "München": (48.137, 11.575)}
     for row in rows:
         soort = row["properties"]["soort"]
         count[soort] += 1
@@ -194,7 +205,7 @@ def check(rows):
                     near[name].add(soort)
         yield row
     print(dict(count), {k: sorted(v) for k, v in near.items()}, file=sys.stderr)
-    for soort, least in {"TRAIN": 300, "TRAM": 300, "BUS": 20_000, "station": 400, "tram_stop": 500, "bus_stop": 20_000}.items():
+    for soort, least in {"TRAIN": 3000, "TRAM": 2000, "BUS": 200_000, "station": 5000, "tram_stop": 4000, "bus_stop": 200_000}.items():
         assert count[soort] >= least, f"te weinig van {soort}: {count[soort]}"
     for name in places:
         assert {"tram_stop", "bus_stop"} <= near[name], f"geen tram of bus in {name}"
@@ -209,6 +220,11 @@ def test():
     assert mode_of({"type": "route", "route": "subway"}) == "TRAM" and mode_of({"type": "route", "route": "bicycle"}) is None
     assert mode_of({"type": "route", "route": "bus", "state": "proposed"}) is None
     assert numbers({"10", "5", "T2", "12a", "12b"}, 9) == ["5", "10", "12a", "12b", "T2"] and numbers({"1", "2", "3"}, 2) == ["1", "2", "+1"]
+    assert mode_of({"type": "route", "route": "light_rail", "ref": "S7"}) == "S_BAHN" and mode_of({"type": "route", "route": "light_rail", "ref": "U6"}) == "TRAM"
+    berlin = list(build([({"type": "route", "route": "light_rail", "ref": "S7"}, [("w", 1, ""), ("n", 1, "stop")])], {1: [(52.5, 13.4), (52.5, 13.5)]}, {}, {1: ((52.5, 13.4), {"name": "Westkreuz", "railway": "stop"})}))
+    assert [r["properties"]["soort"] for r in berlin] == ["TRAIN", "station"] and berlin[1]["properties"]["lijnen"] == "S7", berlin
+    far = [("bus_stop", "Mairie", "", (48.0 + i / 50 + 0.0199 * (i % 2), 2.0), {"1"}) for i in range(4)]
+    assert len(list(merge(far))) == 3, "ook over de rand van een vak samen"
     a, b, c, d = (51.0, 3.0), (51.0, 3.01), (51.0, 3.02), (51.01, 3.01)
     assert chains([[a, b], [c, b]]) in ([[a, b, c]], [[c, b, a]]), "stukken in tegengestelde richting"
     assert len(chains([[a, b], [b, c], [b, d]])) == 3, "een splitsing wordt niet overbrugd"

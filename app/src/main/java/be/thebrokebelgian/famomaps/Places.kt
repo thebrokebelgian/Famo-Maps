@@ -103,12 +103,6 @@ class Store(context: Context) {
     var base: BaseMap
         get() = read("kaart", BaseMap.PLAIN)
         set(v) = prefs.edit().putString("kaart", v.name).apply()
-    var rail: Boolean
-        get() = prefs.getBoolean("spoor", false)
-        set(v) = prefs.edit().putBoolean("spoor", v).apply()
-    var railMode: RailMode
-        get() = read("spoorsoort", RailMode.INFRA)
-        set(v) = prefs.edit().putString("spoorsoort", v.name).apply()
 
     /** Gekozen Vlaamse stem; null is de beste die er is. */
     var voice: String?
@@ -131,15 +125,17 @@ class Store(context: Context) {
             // In versie 0.7.0 was Velo een eigen laag.
             .let { if (!prefs.getBoolean("velo", false)) it else Pick(true, it.shown + Cycle.VELO) }
         set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).remove("velo").apply()
+    /** Voor versie 0.7.2 waren rijdende treinen een eigen laag. */
+    var rail: Pick<Rail>
+        get() = setOfNotNull(Rail.TRACKS.takeIf { prefs.getBoolean("spoor", false) }, Rail.TRAINS.takeIf { prefs.getBoolean("treinen", false) })
+            .let { old -> Pick(prefs.getBoolean("spoorlaag", old.isNotEmpty()), parts<Rail>("spoordelen") ?: old.ifEmpty { setOf(Rail.TRACKS) }) }
+        set(v) = prefs.edit().putBoolean("spoorlaag", v.on).putString("spoordelen", text(v.parts)).apply()
     var ov: Pick<Ov>
         get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.entries.toSet())
         set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).apply()
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()
-    var trains: Boolean
-        get() = prefs.getBoolean("treinen", false)
-        set(v) = prefs.edit().putBoolean("treinen", v).apply()
     var transit: TransitChoice
         get() = TransitChoice(prefs.getBoolean("ov-fiets", false), prefs.getBoolean("ov-autocar", true), prefs.getInt("ov-speling", 0))
         set(v) = prefs.edit().putBoolean("ov-fiets", v.bike).putBoolean("ov-autocar", v.coaches).putInt("ov-speling", v.slack).apply()

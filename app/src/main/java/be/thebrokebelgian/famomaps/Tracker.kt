@@ -19,10 +19,10 @@ import org.json.JSONException
 class Dot(val id: String, val line: String, val kind: TrainKind, val spot: Spot, val delay: Int, val chosen: Boolean)
 
 /** Houdt bij welke treinen er rijden, zet ze elke seconde op hun plaats en volgt er eventueel één. */
-class Tracker(private val context: Context, private val scope: CoroutineScope, private val control: MapControl, private val store: Store, private val perrons: Perrons, private val direct: Direct, private val say: (String) -> Unit) {
+class Tracker(private val context: Context, private val scope: CoroutineScope, private val control: MapControl, on: Boolean, private val perrons: Perrons, private val direct: Direct, private val say: (String) -> Unit) {
     private val feed = TrainFeed()
     private var volta: GoVolta? = null
-    var on by mutableStateOf(store.trains); private set
+    var on by mutableStateOf(on); private set
     var chosen by mutableStateOf<Train?>(null); private set
     var spot by mutableStateOf<Spot?>(null); private set
     /** De kaart schuift mee met de gekozen trein. */
@@ -40,7 +40,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
 
     val busy: Boolean get() = on || chosen != null
 
-    fun show(v: Boolean) { on = v; store.trains = v; failed = false; if (!v) { trains = emptyList(); area = null; if (chosen == null) control.trains(emptyList()) } }
+    fun show(v: Boolean) { if (v == on) return; on = v; failed = false; if (!v) { trains = emptyList(); area = null; if (chosen == null) control.trains(emptyList()) } }
 
     /** Elke seconde, zolang de kaart zichtbaar is. */
     suspend fun tick() {

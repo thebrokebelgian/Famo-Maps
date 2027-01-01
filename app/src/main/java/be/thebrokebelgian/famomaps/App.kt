@@ -81,7 +81,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, ui.railMode.takeIf { ui.rail }, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief)
+    val look = Look(dark, ui.base, Rail.TRACKS in ui.rail.shown, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
@@ -272,7 +272,7 @@ private fun Sources(ui: Ui) {
     val text = when {
         ui.base == BaseMap.SATELLITE -> "© OpenStreetMap, luchtfoto's: zie bronnen"
         ui.tracker.on -> "© OpenStreetMap, treinen: Transitous"
-        ui.rail -> "© OpenStreetMap, stijl: OpenRailwayMap"
+        Rail.TRACKS in ui.rail.shown -> "© OpenStreetMap, stijl: OpenRailwayMap"
         else -> "© OpenStreetMap"
     }
     Text(text, Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
@@ -322,25 +322,14 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
             }
             if (Cycle.VELO in ui.cycle.shown) VeloLegend()
         }
-        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes in de Benelux", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
+        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
         if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
-        ToggleRow("Spoorweglaag", ui.rail, "Sporen, snelheid en seinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }, onChange = ui::showRail)
-        if (ui.rail) {
-            RailMode.entries.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { m ->
-                        val on = ui.railMode == m
-                        Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Rail) else Modifier).selectable(on, role = Role.RadioButton) { ui.choose(m) }.heightIn(min = 46.dp),
-                            contentAlignment = Alignment.Center) {
-                            Text(m.label, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-            }
-            RailLegend(ui.railMode)
+        ToggleRow("Spoorweglaag", ui.rail.on, "Infrastructuur en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }) { ui.pickRail(ui.rail.turn(it, Rail.entries)) }
+        if (ui.rail.on) {
+            Parts(Rail.entries, ui.rail.shown, { it.label }, { if (it == Rail.TRACKS) Famo.Rail else accent }) { ui.pickRail(ui.rail.flip(it)) }
+            if (Rail.TRACKS in ui.rail.shown) RailLegend()
+            if (Rail.TRAINS in ui.rail.shown) TrainLegend()
         }
-        ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, leading = { LayerIcon(Glyph.TRAIN, accent) }, onChange = ui.tracker::show)
-        if (ui.tracker.on) TrainLegend()
     }
 }
 
@@ -403,14 +392,9 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
 }
 
 @Composable
-private fun RailLegend(mode: RailMode) {
+private fun RailLegend() {
     val dark = isDark
-    val items = when (mode) {
-        RailMode.INFRA -> listOf(0xFFFF0C00 to "Hogesnelheid", 0xFFFF8100 to "Hoofdlijn", 0xFFC4B600 to "Zijlijn", (if (dark) 0xFFC9B27A else 0xFF4A4A4A) to "Zijspoor", 0xFFD877B8 to "Tram", (if (dark) 0xFFA08C80 else 0xFF70584D) to "Buiten dienst")
-        RailMode.SPEED -> listOf(0xFF3E5BDB to "20 km/u", 0xFF1AD4D0 to "90 km/u", 0xFF09DC6B to "120 km/u", 0xFF73E600 to "160 km/u", 0xFFD9E335 to "200 km/u", 0xFFF25A17 to "300 km/u")
-        RailMode.POWER -> listOf((if (dark) 0xFF5B7CFF else 0xFF0000FF) to "3 kV gelijk", 0xFF0098CB to "1,5 kV gelijk", 0xFF00CB66 to "15 kV wissel", 0xFFFF2020 to "25 kV wissel", 0xFFFF79B8 to "Onder 750 V", (if (dark) 0xFF8A9A92 else 0xFF2B2B2B) to "Geen of onbekend")
-        RailMode.SIGNALS -> listOf(0xFFFFC107 to "Sein, zichtbaar vanaf straatniveau")
-    }
+    val items = listOf(0xFFFF0C00 to "Hogesnelheid", 0xFFFF8100 to "Hoofdlijn", 0xFFC4B600 to "Zijlijn", (if (dark) 0xFFC9B27A else 0xFF4A4A4A) to "Zijspoor", 0xFFD877B8 to "Tram", (if (dark) 0xFFA08C80 else 0xFF70584D) to "Buiten dienst")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

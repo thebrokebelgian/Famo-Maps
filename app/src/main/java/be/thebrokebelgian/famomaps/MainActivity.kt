@@ -74,14 +74,13 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
-    val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, direct, ::say) }
+    val tracker by lazy { Tracker(app, viewModelScope, control, Rail.TRAINS in rail.shown, perrons, direct, ::say) }
     val velo by lazy { Velo(viewModelScope, control, Cycle.VELO in cycle.shown, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set
     var base by mutableStateOf(store.base); private set
     var rail by mutableStateOf(store.rail); private set
-    var railMode by mutableStateOf(store.railMode); private set
     var places by mutableStateOf(store.places); private set
     var selected by mutableStateOf<Place?>(null); private set
     var query by mutableStateOf(""); private set
@@ -291,8 +290,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     fun choose(t: ThemeChoice) { theme = t; store.theme = t }
     fun choose(b: BaseMap) { base = b; store.base = b }
-    fun choose(m: RailMode) { railMode = m; store.railMode = m }
-    fun showRail(on: Boolean) { rail = on; store.rail = on }
+    fun pickRail(v: Pick<Rail>) { rail = v; store.rail = v; tracker.show(Rail.TRAINS in v.shown) }
 
     fun select(p: Place?) {
         // Een plek die al bewaard is, tonen we als bewaard.
@@ -316,7 +314,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         if (text.trim().length < 2) { results = null; return }
         searching = viewModelScope.launch {
             delay(350)
-            try { results = search.find(text.trim(), control.position() ?: control.centre(), rail) }
+            try { results = search.find(text.trim(), control.position() ?: control.centre(), rail.on) }
             catch (e: IOException) { results = null; searchError = if (Net.offline(e)) "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel." else "De zoekserver antwoordt niet. Probeer het zo dadelijk opnieuw." }
         }
     }

@@ -7,12 +7,12 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem brengt je met gewone aanwijzingen naar het eerste knooppunt en zegt daarna enkel nog, vlak voor elk knooppunt, naar welk je verder rijdt. Werkt offline.
 - **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), openbaar vervoer (trein, tram, bus) en spoor. Elk onderdeel is apart aan te klikken.
-- **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland en Luxemburg. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
+- **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland, Luxemburg, Duitsland en Frankrijk. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Velo Antwerpen**, als onderdeel van de fietslaag: alle stations met het aantal fietsen en hoe vol ze zijn, elke minuut ververst. Tik op een station voor de vrije plaatsen. Heeft internet nodig.
 - **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
 - **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
-- **Spoorweglaag** bovenop elke kaart: infrastructuur, snelheid, elektrificatie en seinen, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. Zit volledig in de app en werkt dus altijd offline.
+- **Spoorweglaag** bovenop elke kaart: infrastructuur en, als je wil, rijdende treinen, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. De sporen zitten in de app en werken dus altijd offline.
 - **Zoeken** naar plaatsen, adressen en haltes. Met de spoorlaag aan ook op spoorafkorting, zoals `FGSP`.
 - **Bewaarde plekken** en je eigen positie volgen.
 - **Offline**: wat je bekeek blijft bewaard, en je kan kaartgebieden en routegegevens vooraf downloaden.
@@ -47,7 +47,7 @@ Android 8.0+ (API 26). Het volledige glaseffect vraagt Android 13 of hoger. JDK 
 ```bash
 tools/spoor.sh   # één keer, downloadt ongeveer 11 GB; vraagt osmium-tool en tippecanoe
 tools/knopen.sh  # idem, vraagt ook het Python-pakket osmium
-tools/ov.sh      # ongeveer 2 GB, vraagt hetzelfde
+tools/ov.sh      # ongeveer 11 GB, vraagt hetzelfde
 gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 

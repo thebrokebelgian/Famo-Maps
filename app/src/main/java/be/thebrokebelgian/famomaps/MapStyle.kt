@@ -4,8 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class BaseMap(val label: String) { PLAIN("Gewoon"), TOPO("Topografisch"), SATELLITE("Satelliet") }
-enum class RailMode(val label: String) { INFRA("Infrastructuur"), SPEED("Snelheid"), POWER("Elektrificatie"), SIGNALS("Seinen") }
-
 /**
  * Kleuren van de kaart. Licht volgt OSM Bright, de open stijl van MapTiler: warm wit, gele hoofdwegen, oranje snelwegen.
  * MapTiler heeft geen open donkere stijl die buiten leesbaar is; donker is daarom afgeleid uit dezelfde tinten.
@@ -79,7 +77,7 @@ object MapStyle {
             layout("line-cap" to "round", "line-join" to "round")
             paint("line-color" to nodeColor(dark || satellite), "line-width" to zoom(1.4, 9 to .8, 11 to 1.6, 14 to 3.4, 17 to 6.0), "line-opacity" to zoom(1.0, 9 to .4, 11 to .75))
         }
-        RailMode.entries.forEach { rail(layers, it, dark || satellite) }
+        rail(layers, dark || satellite)
         // De trein bovenaan: waar tram en bus hetzelfde tracé volgen, blijft hij zichtbaar.
         Ov.entries.reversed().forEach { ovLines(layers, it, dark || satellite) }
         labels(layers, ink, base == BaseMap.TOPO)
@@ -106,8 +104,7 @@ object MapStyle {
 
     /** Of een laag te zien is, of null voor een laag die altijd hetzelfde blijft. Geldt ook voor de hoogtelijnen, die [MapControl] toevoegt. */
     fun visible(id: String, look: Look): Boolean? = when {
-        id == "spoor-station" -> look.rail != null
-        id.startsWith(RAIL_PREFIX) -> look.rail != null && id.startsWith("$RAIL_PREFIX${look.rail.name}-")
+        id.startsWith(RAIL_PREFIX) -> look.rail
         id.startsWith("$NODE_PREFIX-") -> Cycle.NODES in look.cycle
         id == CYCLE_PATHS -> Cycle.PATHS in look.cycle
         id.startsWith("$OV_PREFIX-") -> look.ov.any { id.startsWith("$OV_PREFIX-${it.name}-") }
@@ -209,7 +206,7 @@ object MapStyle {
         }
     }
 
-    private fun rail(out: MutableList<JSONObject>, mode: RailMode, dark: Boolean) {
+    private fun rail(out: MutableList<JSONObject>, dark: Boolean) {
         val halo = if (dark) "#1A1C1F" else "#FFFFFF"
         val yard = if (dark) "#C9B27A" else "#4A4A4A"
         val kind = arr("get", "soort")
@@ -217,25 +214,11 @@ object MapStyle {
         val siding = arr("any", arr("==", kind, "zij"), arr("has", "dienst"))
         val main = arr("all", arr("!", old), arr("!", siding))
         // Kleuren van OpenRailwayMap; zijspoor is daar zwart, wat op een donkere kaart onzichtbaar zou zijn.
-        val infra = arr("match", kind, "snel", "#FF0C00", "hoofd", "#FF8100", "zijlijn", if (dark) "#D6C81E" else "#C4B600",
+        val color = arr("match", kind, "snel", "#FF0C00", "hoofd", "#FF8100", "zijlijn", if (dark) "#D6C81E" else "#C4B600",
             "industrie", if (dark) "#C98A5A" else "#87491D", "toerisme", if (dark) "#A893C4" else "#5B4D70", "tram", "#D877B8", "subway", if (dark) "#7C7AFF" else "#0300C3",
             "light_rail", "#00BD14", "monorail", "#00BD8B", "funicular", "#D87777", "narrow_gauge", "#A9C400", yard)
-        val speed = arr("case", arr("!", arr("has", "kmu")), "#8A9A92", arr("interpolate", arr("linear"), arr("get", "kmu"),
-            20, "#3E5BDB", 60, "#41A5FF", 90, "#1AD4D0", 120, "#09DC6B", 160, "#73E600", 200, "#D9E335", 250, "#FEAF34", 300, "#F25A17", 350, "#A51B02"))
-        val volt = arr("coalesce", arr("get", "volt"), 0)
-        val direct = arr("==", arr("coalesce", arr("get", "hz"), 0), 0)
-        val power = arr("case",
-            arr("==", volt, 0), if (dark) "#8A9A92" else "#2B2B2B",
-            arr("all", direct, arr("==", volt, 3000)), if (dark) "#5B7CFF" else "#0000FF",
-            arr("all", direct, arr("==", volt, 1500)), "#0098CB",
-            arr("all", direct, arr("==", volt, 750)), "#F930FF",
-            arr("all", direct, arr("<", volt, 750)), "#FF79B8",
-            arr("==", volt, 15000), "#00CB66", arr("==", volt, 25000), "#FF2020",
-            "#F1F100")
-        val color: Any = when (mode) { RailMode.INFRA -> infra; RailMode.SPEED -> speed; RailMode.POWER -> power; RailMode.SIGNALS -> if (dark) "#9DB3A8" else "#5F7369" }
-        val id = "$RAIL_PREFIX${mode.name}"
         fun line(suffix: String, filter: JSONArray, min: Double, build: Build.() -> Unit) {
-            out += layer("$id-$suffix", "line", RAIL, "spoor", filter, min) {
+            out += layer("$RAIL_PREFIX$suffix", "line", RAIL, "spoor", filter, min) {
                 layout("line-join" to "round"); build()
             }
         }
@@ -243,25 +226,10 @@ object MapStyle {
         line("oud", old, 10.0) { paint("line-color" to if (dark) "#A08C80" else "#70584D", "line-width" to zoom(1.4, 10 to .8, 16 to 2.5), "line-dasharray" to arr(2.5, 2.5)) }
         line("zij", siding, 10.5) { paint("line-color" to color, "line-width" to zoom(1.4, 11 to .5, 14 to 1.2, 18 to 4.0)) }
         line("lijn", main, 5.0) { paint("line-color" to color, "line-width" to zoom(1.4, 5 to .6, 7 to 1.0, 12 to 2.0, 16 to 3.6, 18 to 6.0)) }
-        if (mode == RailMode.SPEED) out += layer("$id-tekst", "symbol", RAIL, "spoor", arr("all", main, arr("has", "kmu")), 12.0) {
-            layout("symbol-placement" to "line", "text-field" to arr("to-string", arr("get", "kmu")), "text-font" to arr("Noto Sans Bold"), "text-size" to 11,
-                "symbol-spacing" to 220)
-            paint("text-color" to if (dark) "#F1F3F4" else "#1E2226", "text-halo-color" to halo, "text-halo-width" to 1.6)
-        }
-        if (mode == RailMode.INFRA) out += layer("$id-nummer", "symbol", RAIL, "spoor", arr("all", main, arr("has", "lijn")), 10.0) {
+        out += layer("${RAIL_PREFIX}nummer", "symbol", RAIL, "spoor", arr("all", main, arr("has", "lijn")), 10.0) {
             layout("symbol-placement" to "line", "text-field" to arr("get", "lijn"), "text-font" to arr("Noto Sans Bold"), "text-size" to 11,
                 "symbol-spacing" to 380)
             paint("text-color" to if (dark) "#FFC78F" else "#8A3F00", "text-halo-color" to halo, "text-halo-width" to 1.8)
-        }
-        if (mode == RailMode.SIGNALS) {
-            out += layer("$id-sein", "circle", RAIL, "sein", null, 13.0) {
-                paint("circle-color" to "#FFC107", "circle-stroke-color" to "#0E1F18", "circle-stroke-width" to 1.2, "circle-radius" to zoom(1.4, 13 to 2.2, 18 to 6.0))
-            }
-            out += layer("$id-naam", "symbol", RAIL, "sein", null, 15.0) {
-                layout("text-field" to arr("coalesce", arr("get", "naam"), ""), "text-font" to arr("Noto Sans Regular"), "text-size" to 11,
-                    "text-anchor" to "left", "text-offset" to arr(.7, 0))
-                paint("text-color" to if (dark) "#F1F3F4" else "#1E2226", "text-halo-color" to halo, "text-halo-width" to 1.4)
-            }
         }
     }
 
