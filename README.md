@@ -28,6 +28,8 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
 - `Live.kt` leest de live bestanden (GTFS-Realtime) van De Lijn, TEC, Nederlandse vervoerders, SNCF en Rijsel. `Direct.kt` legt ze over de tijden van Transitous, dat als back-up dient. De Lijn en TEC mogen zonder sleutel een honderdtal keer per dag bevraagd worden; de app telt mee. MIVB, DB, Parijs en Luxemburg geven hun gegevens enkel met een persoonlijke sleutel; daar blijft Transitous de bron.
+- `Drive.kt` leest autoroutes van Valhalla (server van FOSSGIS), `Traffic.kt` legt er live meldingen van het Vlaams Verkeerscentrum en snelheden van de meetlussen op, `Roads.kt` haalt die op. Enkel Vlaanderen heeft live verkeer.
+- `Exits.kt` zegt aan welke kant je uitstapt, met `uitstap.json` dat `tools/uitstap.sh` uit OpenStreetMap bouwt. Enkel in België.
 - `Perrons.kt` haalt sporen en live vertraging van NMBS-treinen bij iRail, want Transitous mist de meeste.
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
 - `PlaceInfo.kt` vraagt bij een tik de gegevens van een plek op, `OpeningHours.kt` leest openingsuren, `Reviews.kt` toont de pagina van Google Maps.
