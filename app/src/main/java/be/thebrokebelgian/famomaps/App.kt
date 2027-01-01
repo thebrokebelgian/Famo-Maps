@@ -195,6 +195,7 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
         else Column(Modifier.align(Alignment.End).width(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersSheet(ui, overlay::close) } }
+            SideButton(Glyph.CUBE, if (ui.depth) "3D-kaart uitzetten" else "3D-kaart aanzetten", ui.depth) { ui.showDepth(!ui.depth) }
             if (ui.tracker.on) SideButton(Glyph.TRAIN, "Trein zoeken", false) { overlay.show { TrainsModal(ui, overlay::close) } }
             if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat()) { control.north() }
             SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
@@ -401,7 +402,6 @@ fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         if (ui.base == BaseMap.TOPO) Parts(Relief.entries, ui.relief, { it.label }, { accent }, ui::flip)
         HorizontalDivider(color = line)
-        ToggleRow("3D-kaart", ui.depth, "Gebouwen in hoogte. Kantel met twee vingers", framed = false, leading = { LayerIcon(Glyph.CUBE, accent) }, onChange = ui::showDepth)
         ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten, fietspaden en Velo", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
         if (ui.cycle.on) {
             // Twee per rij: met drie naast elkaar passen de namen niet.

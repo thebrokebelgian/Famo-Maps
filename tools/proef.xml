@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="zaken" value="true" />
+    <string name="beeld">51.0533258;3.7216806;17.6</string>
+    <string name="thema">LIGHT</string>
+</map>
