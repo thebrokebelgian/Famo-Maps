@@ -28,9 +28,10 @@ adb shell am start -W -n $P/.MainActivity | tail -3
 sleep 25; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
 foto start
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
-adb shell input tap $((W/2)) $((H/2)); sleep 4; foto tik
-sleep 12; foto later
+tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
+tik 162 484; sleep 3; foto tik; sleep 12; foto later
+echo "na tik: $(adb shell pidof $P)"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
-adb logcat -d -v brief | grep -E "AndroidRuntime|F/DEBUG|F/libc|chromium|WebView|famomaps" | grep -v "D/" | tail -150
+adb logcat -d -v brief | grep -E "AndroidRuntime|F/DEBUG|F/libc|chromium|WebView|famomaps" | grep -v "D/" | grep -v "SystemServer\|Cronet\|Verification" | tail -170
 tail -5 /tmp/emu.log
 exit 0
