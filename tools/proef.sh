@@ -4,11 +4,14 @@ set -u
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 P=be.thebrokebelgian.famomaps
 echo no | avdmanager create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force >/dev/null
+sed -i "s/^disk.dataPartition.size.*/disk.dataPartition.size=3G/" ~/.android/avd/t.avd/config.ini; df -h / | tail -1
 emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 >/tmp/emu.log 2>&1 &
-adb wait-for-device
+timeout 120 adb wait-for-device || { cat /tmp/emu.log; exit 1; }
 for _ in $(seq 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+echo "opgestart: $(date +%T)"
+adb() { timeout 60 "$ANDROID_HOME/platform-tools/adb" "$@"; }
 adb shell settings put global window_animation_scale 0
-adb install -r app/build/outputs/apk/debug/app-debug.apk | tail -1
+timeout 240 "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk | tail -1
 foto() { adb exec-out screencap -p > "/tmp/$1.png"; python3 -m pip -q install pillow >/dev/null 2>&1; python3 - "$1" <<'P'
 import sys,base64,io
 from PIL import Image
@@ -26,5 +29,7 @@ foto start
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
 adb shell input tap $((W/2)) $((H/2)); sleep 4; foto tik
 sleep 12; foto later
-echo "proces: $(adb shell pidof $P)"
+echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 adb logcat -d -v brief | grep -E "AndroidRuntime|F/DEBUG|F/libc|chromium|WebView|famomaps" | grep -v "D/" | tail -150
+tail -5 /tmp/emu.log
+exit 0

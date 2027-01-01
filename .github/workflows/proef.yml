@@ -28,4 +28,4 @@ jobs:
         with:
           gradle-version: '9.3.0'
       - run: gradle -Pemulator :app:assembleDebug --no-daemon -q
-      - run: bash tools/proef.sh
+      - run: timeout 540 bash tools/proef.sh
