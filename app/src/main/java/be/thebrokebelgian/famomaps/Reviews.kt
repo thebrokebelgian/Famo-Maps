@@ -29,18 +29,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Locale
 
+enum class GoogleTab(val label: String) { HOURS("Openingsuren"), REVIEWS("Reviews") }
+
 /**
- * De pagina van een zaak op Google Maps, zoals Google ze zelf toont, geopend op de reviews.
+ * De pagina van een zaak op Google Maps, zoals Google ze zelf toont, geopend op de openingsuren of de reviews.
  * De app leest er niets uit en bewaart er niets van: het is een gewoon browservenster. Vraagt Google eerst om cookies, dan kies je zelf.
  */
 @Composable
-fun GoogleReviews(p: Place, modifier: Modifier) {
+fun GooglePage(p: Place, tab: GoogleTab, modifier: Modifier, onFail: () -> Unit) {
     var busy by remember { mutableStateOf(true) }
-    var failed by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-        if (failed) Detail("De reviews van Google laden nu niet.")
-        else AndroidView({ c -> ReviewPage(c, page(p), { busy = false }) { failed = true } }, Modifier.fillMaxSize(), onRelease = { it.close() })
-        if (busy && !failed) CircularProgressIndicator()
+        AndroidView({ c -> ReviewPage(c, page(p), tab, { busy = false }, onFail) }, Modifier.fillMaxSize(), onRelease = { it.close() }) { it.show(tab) }
+        if (busy) CircularProgressIndicator()
     }
 }
 
@@ -51,7 +51,7 @@ fun openLink(context: Context, uri: String): Boolean =
 
 /** Het paneel van Google is 412 punten breed. Op een smaller scherm verkleinen we het venster, zodat er niets afvalt. */
 @SuppressLint("ViewConstructor")
-private class ReviewPage(context: Context, url: String, ready: () -> Unit, fail: () -> Unit) : FrameLayout(context) {
+private class ReviewPage(context: Context, url: String, private var tab: GoogleTab, ready: () -> Unit, fail: () -> Unit) : FrameLayout(context) {
     private var web: WebView? = null
     private val inner = Math.round(412 * context.resources.displayMetrics.density)
 
@@ -69,7 +69,7 @@ private class ReviewPage(context: Context, url: String, ready: () -> Unit, fail:
         // Bureaubladweergave: de mobiele pagina schakelt meteen door naar de app van Google.
         settings.userAgentString = WebSettings.getDefaultUserAgent(context).replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)").replace("Version/4.0 ", "").replace(" Mobile", "")
         webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) { ready(); view.evaluateJavascript(TO_REVIEWS, null) }
+            override fun onPageFinished(view: WebView, url: String) { ready(); view.evaluateJavascript("if(!window.famoStart){window.famoStart=1;${go(tab)}}", null) }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) fail() }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { close(); fail(); return true }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -94,11 +94,18 @@ private class ReviewPage(context: Context, url: String, ready: () -> Unit, fail:
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { web?.let { it.layout(0, 0, it.measuredWidth, it.measuredHeight) } }
 
+    /** Springt op de pagina naar een onderdeel, zoals je er zelf naartoe zou tikken of scrollen. */
+    fun show(t: GoogleTab) { if (t != tab) { tab = t; web?.evaluateJavascript(go(t), null) } }
+
     fun close() { web?.let { web = null; removeView(it); it.destroy() } }
 
     private companion object {
-        /** Opent het tabblad Reviews, één keer, zoals je er zelf op zou tikken. */
-        const val TO_REVIEWS = "(function(){if(window.famo)return;window.famo=1;var n=0,t=setInterval(function(){var b=Array.from(document.querySelectorAll('[role=tab]')).find(function(e){return /^Reviews/.test(e.getAttribute('aria-label')||e.textContent.trim())});" +
-            "if(b){clearInterval(t);b.click()}else if(++n>60)clearInterval(t)},250)})()"
+        // Google bouwt de pagina stap voor stap op, dus we proberen het vijftien seconden lang.
+        fun go(t: GoogleTab) = "(function(w){clearInterval(window.famo);var n=0;window.famo=setInterval(function(){" +
+            "var tabs=Array.from(document.querySelectorAll('[role=tab]')),tab=function(r){return tabs.find(function(e){return r.test(e.getAttribute('aria-label')||e.textContent.trim())})};" +
+            "if(w=='REVIEWS'){var b=tab(/^Reviews/);if(b){clearInterval(window.famo);b.click()}}" +
+            "else{var r=document.querySelector('[aria-label^=\"Informatie voor\"]');if(r){clearInterval(window.famo);var p=r.parentElement;while(p&&p.scrollHeight<=p.clientHeight+4)p=p.parentElement;if(p)p.scrollTop+=r.getBoundingClientRect().top-70}" +
+            "else{var o=tab(/^Overzicht/);if(o&&o.getAttribute('aria-selected')!='true')o.click()}}" +
+            "if(++n>60)clearInterval(window.famo)},250)})('${t.name}')"
     }
 }

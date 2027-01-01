@@ -128,7 +128,10 @@ class Store(context: Context) {
     var speak: Boolean
         get() = prefs.getBoolean("spreken", true)
         set(v) = prefs.edit().putBoolean("spreken", v).apply()
-    /** Google ziet welke zaak je opent; wie dat niet wil, zet de reviews uit. */
+    var googleTab: GoogleTab
+        get() = read("zaaktab", GoogleTab.HOURS)
+        set(v) = prefs.edit().putString("zaaktab", v.name).apply()
+    /** Google ziet welke zaak je opent; wie dat niet wil, zet dit uit. */
     var reviews: Boolean
         get() = prefs.getBoolean("reviews", true)
         set(v) = prefs.edit().putBoolean("reviews", v).apply()
