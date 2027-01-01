@@ -16,9 +16,16 @@ class Exits(private val stations: List<Station>) {
         // "4a" en "10 D-F" zijn stukken van spoor 4 en 10.
         val name = track?.trim()?.uppercase()?.let { Regex("^\\d{1,3}").find(it)?.value ?: it } ?: return null
         // Grote stations staan soms twee keer op de kaart, zoals Berlin Hbf boven en onder de grond. Het dichtste met dit spoor telt.
-        val (course, side) = stations.map { it to Geo.metres(it.at, stop) }.filter { (s, d) -> d < 500 && name in s.tracks }.minByOrNull { it.second }?.first?.tracks?.get(name) ?: return null
+        // Ligt er vlakbij nog een met hetzelfde spoornummer en een andere kant, zoals de RER onder Paris-Nord, dan weten we het niet.
+        val near = stations.map { it to Geo.metres(it.at, stop) }.filter { (s, d) -> d < 500 && name in s.tracks }.sortedBy { it.second }
+        if (near.isEmpty()) return null
+        val heading = arriving(path, stop)
+        val found = near.filter { it.second < near[0].second + 200 }.map { (s, _) -> s.tracks.getValue(name).let { (course, side) -> door(heading, course, side) } }
+        return found[0]?.takeIf { f -> found.all { it == null || it == f } }
+    }
+    private fun door(heading: Double?, course: Int, side: ExitSide): ExitSide? {
         if (side == ExitSide.BOTH) return side
-        val angle = Traffic.turn(arriving(path, stop) ?: return null, course.toDouble())
+        val angle = Traffic.turn(heading ?: return null, course.toDouble())
         return if (angle < 55) side else if (angle > 125) (if (side == ExitSide.LEFT) ExitSide.RIGHT else ExitSide.LEFT) else null
     }
 
