@@ -56,7 +56,7 @@ class PlaceInfos {
     private var last = 0L
 
     suspend fun of(p: Place): PlaceInfo? {
-        val key = "${p.name}@%.5f,%.5f".format(Locale.ROOT, p.at.lat, p.at.lon)
+        val key = p.name + "@" + "%.5f,%.5f".format(Locale.ROOT, p.at.lat, p.at.lon)
         return turn.withLock {
             if (key in known) return@withLock known[key]
             delay((last + 1100 - System.currentTimeMillis()).coerceIn(0, 1100))

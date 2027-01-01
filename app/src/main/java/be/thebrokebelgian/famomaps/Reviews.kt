@@ -42,12 +42,13 @@ enum class GoogleTab(val label: String) { HOURS("Openingsuren"), REVIEWS("Review
 fun GooglePage(p: Place, tab: GoogleTab, modifier: Modifier, onFail: () -> Unit) {
     var busy by remember { mutableStateOf(true) }
     Box(modifier.clip(RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-        AndroidView({ c -> ReviewPage(c, page(p), tab, { busy = false }, onFail) }, Modifier.fillMaxSize(), onRelease = { it.close() }) { it.show(tab) }
+        AndroidView({ c -> ReviewPage(c, googlePage(p), tab, { busy = false }, onFail) }, Modifier.fillMaxSize(), onRelease = { it.close() }) { it.show(tab) }
         if (busy) CircularProgressIndicator()
     }
 }
 
-private fun page(p: Place) = "https://www.google.com/maps/search/${Uri.encode(p.name)}/@%.6f,%.6f,18z?hl=nl".format(Locale.ROOT, p.at.lat, p.at.lon)
+/** De naam staat los van de opmaak van de coördinaten: gecodeerd bevat hij zelf procenttekens. */
+fun googlePage(p: Place): String = "https://www.google.com/maps/search/" + java.net.URLEncoder.encode(p.name, "UTF-8") + "/@" + "%.6f,%.6f".format(Locale.ROOT, p.at.lat, p.at.lon) + ",18z?hl=nl"
 
 fun openLink(context: Context, uri: String): Boolean =
     try { context.startActivity(Intent(if (uri.startsWith("tel:")) Intent.ACTION_DIAL else Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: ActivityNotFoundException) { false }

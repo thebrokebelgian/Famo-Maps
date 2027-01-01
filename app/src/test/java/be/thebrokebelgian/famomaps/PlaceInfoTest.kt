@@ -37,6 +37,12 @@ class PlaceInfoTest {
         assertFalse(OpeningHours.feast(LocalDate.parse("2027-07-21"), "nl")); assertFalse(OpeningHours.feast(LocalDate.parse("2027-03-28"), "be"))
     }
 
+    @Test fun namenMetSpatiesEnTekens() {
+        val at = Point(51.05, 3.72)
+        assertEquals("https://www.google.com/maps/search/The+Celtic+Towers/@51.050000,3.720000,18z?hl=nl", googlePage(Place("The Celtic Towers", "Bar", at)))
+        for (name in listOf("100% Puur", "Café 't Hoekje & Co", "50%d %s %.6f", "B/W #1?", "Crêperie", "寿司", "%")) googlePage(Place(name, "", at)).let { assertTrue(it, it.endsWith("/@51.050000,3.720000,18z?hl=nl") && " " !in it) }
+    }
+
     @Test fun leestPlek() {
         val json = """[{"lat":"51.06","lon":"3.72","name":"Pakhuis","extratags":{"opening_hours":"24/7"}},
             {"lat":"51.0533","lon":"3.7217","name":"Pakhuis","extratags":{"opening_hours":"Tu-Sa 12:00-14:30","contact:phone":"+32 9 223 55 55;+32 9 1","website":"www.pakhuis.be","cuisine":"french;xyz","wheelchair":"yes","outdoor_seating":"no"},

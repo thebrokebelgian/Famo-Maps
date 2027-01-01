@@ -36,6 +36,7 @@ sed 's/<map>/<map><boolean name="reviews" value="false" \/>/' tools/proef.xml > 
 sed 's/<map>/<map><boolean name="driedee" value="true" \/>/' tools/proef.xml > /tmp/3d.xml
 begin /tmp/3d.xml; foto driedee; leeft "3D"
 begin tools/proef.xml; tik 162 484; sleep 20; tik 745 447; tik 305 447; sleep 6; foto reviews; leeft "reviews"
+begin tools/proef.xml; tik 81 257; sleep 15; foto spatie; leeft "naam met spaties"
 begin tools/proef.xml; tik 215 85; sleep 3; adb shell input text Gent-Sint-Pieters; sleep 7; foto zoek; tik 215 165; sleep 6; foto station; tik 215 737; sleep 14; foto vertrek
 adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*2/10)) 300; sleep 1; adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*2/10)) 200; sleep 2; foto vertrek2; leeft "vertrektijden"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
