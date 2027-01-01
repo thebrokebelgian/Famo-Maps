@@ -2,7 +2,6 @@ package be.thebrokebelgian.famomaps
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,7 +57,6 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     /** Vinger vasthouden tijdens het plannen kiest de bestemming. */
     var onHold: ((Place?) -> Unit)? = null
     private var map: MapLibreMap? = null
-    private data class Look(val dark: Boolean, val base: BaseMap, val rail: RailMode?, val nodes: Boolean, val paths: Boolean)
     private var shown: Look? = null
     private var marked: Point? = null
     private var located = false
@@ -79,26 +77,21 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         m.addOnMapClickListener { tap(it); true }
         m.addOnMapLongClickListener { (onHold ?: onTap)(Place("Gekozen plek", coordinates(it), it.point())); true }
         zoom = start.zoom
-        shown?.let { val s = it; shown = null; show(s.dark, s.base, s.rail, s.nodes, s.paths) }
+        shown?.let { val s = it; shown = null; show(s) }
     }
     fun detach() { map = null; located = false }
 
-    /** Past de kaart aan. Enkel de spoorlaag wisselen hoeft de stijl niet te herladen. */
-    fun show(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean, paths: Boolean) {
+    /** Past de kaart aan. Lagen aan- of uitzetten hoeft de stijl niet te herladen. */
+    fun show(look: Look) {
         val before = shown
-        shown = Look(dark, base, rail, nodes, paths)
+        shown = look
         val m = map ?: return
         val style = m.style
-        if (before != null && before.dark == dark && before.base == base && style != null && style.isFullyLoaded) {
-            style.layers.filter { it.id.startsWith(MapStyle.RAIL_PREFIX) }.forEach {
-                it.setProperties(PropertyFactory.visibility(if (MapStyle.railVisible(it.id, rail)) Property.VISIBLE else Property.NONE))
-            }
-            style.layers.filter { it.id.startsWith("${MapStyle.NODE_PREFIX}-") }.forEach { it.setProperties(PropertyFactory.visibility(if (nodes) Property.VISIBLE else Property.NONE)) }
-            style.getLayer(MapStyle.CYCLE_PATHS)?.setProperties(PropertyFactory.visibility(if (paths) Property.VISIBLE else Property.NONE))
-            return
-        }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail, nodes, paths)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
-            if (base == BaseMap.TOPO) contours(s, dark)
+        if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); return }
+        m.setStyle(ovImages(Style.Builder().fromJson(MapStyle.json(look)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!), look.dark || look.base == BaseMap.SATELLITE)) { s ->
+            if (look.base == BaseMap.TOPO) contours(s, look.dark)
+            // Wat intussen geschakeld werd, en de hoogtelijnen die niet in de stijl zelf zitten.
+            visibility(s, shown ?: look)
             routes(s)
             trains(s)
             pin(s)
@@ -106,8 +99,51 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
     }
 
+    private fun visibility(style: Style, look: Look) = style.layers.forEach { l ->
+        MapStyle.visible(l.id, look)?.let { l.setProperties(PropertyFactory.visibility(if (it) Property.VISIBLE else Property.NONE)) }
+    }
+
+    /** Haltes en lijnnummers van het openbaar vervoer. Vorm en kleur samen zeggen wat het is: rond voor de tram, vierkant voor de bus. */
+    private fun ovImages(style: Style.Builder, dark: Boolean): Style.Builder {
+        val d = context.resources.displayMetrics.density
+        fun image(size: Float, draw: (android.graphics.Canvas, android.graphics.Paint) -> Unit): android.graphics.Bitmap {
+            val px = Math.round(size * d)
+            return android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+                draw(android.graphics.Canvas(b).apply { scale(d, d) }, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG))
+            }
+        }
+        val edge = 0xFF14181C.toInt()
+        Ov.entries.forEach { o ->
+            val color = MapStyle.ovColor(o, dark).toColorInt()
+            style.withImage(MapStyle.stopImage(o), when (o) {
+                Ov.TRAIN -> image(26f) { c, p ->
+                    p.color = 0xFFFFFFFF.toInt(); c.drawCircle(13f, 13f, 12.5f, p)
+                    p.color = color; c.drawCircle(13f, 13f, 10.5f, p)
+                    c.translate(5.8f, 5.8f); c.scale(.6f, .6f)
+                    p.color = edge; p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 2.2f; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND
+                    c.drawPath(androidx.core.graphics.PathParser.createPathFromPathData(Glyph.TRAIN.path), p)
+                }
+                Ov.TRAM -> image(12f) { c, p ->
+                    p.color = color; c.drawCircle(6f, 6f, 6f, p)
+                    p.color = 0xFFFFFFFF.toInt(); c.drawCircle(6f, 6f, 3.8f, p)
+                }
+                Ov.BUS -> image(12f) { c, p ->
+                    p.color = edge; c.drawRoundRect(1f, 1f, 11f, 11f, 2.6f, 2.6f, p)
+                    p.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(3f, 3f, 9f, 9f, 1.2f, 1.2f, p)
+                }
+            })
+            // Alleen het midden rekt uit met het nummer mee; de hoeken blijven rond.
+            if (o != Ov.TRAIN) {
+                val badge = image(20f) { c, p -> p.color = color; c.drawRoundRect(0f, 0f, 20f, 20f, 5f, 5f, p) }
+                val middle = listOf(org.maplibre.android.maps.ImageStretches(7 * d, 13 * d))
+                style.withImage(MapStyle.badgeImage(o), badge, middle, middle, org.maplibre.android.maps.ImageContent(4 * d, 3 * d, 16 * d, 17 * d))
+            }
+        }
+        return style
+    }
+
     private fun contours(style: Style, dark: Boolean) {
-        val provider = ContourTiles(tiles)
+        val provider = ContourTiles(tiles.heights)
         contourTiles = provider
         style.addSource(CustomGeometrySource(CONTOURS, CustomGeometrySourceOptions().withMinZoom(10).withMaxZoom(14).withBuffer(16).withTolerance(.4f), provider))
         fun line(id: String, big: Boolean) = LineLayer(id, CONTOURS).withFilter(Expression.eq(Expression.get("groot"), Expression.literal(big))).withProperties(
@@ -165,10 +201,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
         onTap(hit?.let {
             val p = it.geometry() as org.maplibre.geojson.Point
-            Place(it.title()!!, listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code")).joinToString(", "), Point(p.latitude(), p.longitude()))
+            Place(it.title()!!, listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code"), it.text("lijnen")?.let(::served)).joinToString(", "), Point(p.latitude(), p.longitude()))
         })
     }
     private fun Feature.text(key: String): String? = if (hasNonNullValueForProperty(key)) getStringProperty(key) else null
+    private fun served(all: String) = (if (',' in all) "lijnen " else "lijn ") + all
     private fun Feature.title(): String? = text("nl") ?: text("naam") ?: text("name") ?: text("name:latin")
 
     /** Gezet zolang je een knooppuntenroute kan samenstellen. */
@@ -427,52 +464,25 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
 }
 
 /** Maakt de hoogtelijnen van één kaarttegel uit de hoogtetegel en zijn buren. */
-private class ContourTiles(private val tiles: Tiles) : GeometryTileProvider {
-    private val cache = object : LinkedHashMap<TileId, FloatArray>(32, .75f, true) {
-        override fun removeEldestEntry(eldest: Map.Entry<TileId, FloatArray>?) = size > 24
-    }
-
+private class ContourTiles(private val heights: Heights) : GeometryTileProvider {
     private val missing = java.util.concurrent.ConcurrentHashMap.newKeySet<TileId>()
     fun takeMissing(): List<TileId> = missing.toList().also { missing.removeAll(it.toSet()) }
-
-    private fun heights(t: TileId): FloatArray? {
-        synchronized(cache) { cache[t] }?.let { return it }
-        val data = try { tiles.load(Layer.HEIGHT, t) } catch (_: java.io.IOException) { return null }
-        val image = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return null
-        val pixels = IntArray(SIZE * SIZE)
-        image.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-        image.recycle()
-        return FloatArray(pixels.size) { Contours.terrarium(pixels[it]) }.also { synchronized(cache) { cache[t] = it } }
-    }
 
     override fun getFeaturesForBounds(bounds: LatLngBounds, zoomLevel: Int): FeatureCollection {
         val zoom = zoomLevel
         val middle = bounds.center
         val tile = TileId(zoom, floor(Geo.tileX(middle.longitude, zoom)).toInt(), floor(Geo.tileY(middle.latitude, zoom)).toInt())
-        // Boven zoom 12 delen we een hoogtetegel op: fijner dan 30 m wordt de bron toch niet.
-        val z = minOf(zoom, 12)
-        val step = 1 shl (zoom - z)
-        val source = TileId(z, tile.x / step, tile.y / step)
-        if (heights(source) == null) { missing += tile; return FeatureCollection.fromFeatures(emptyList<Feature>()) }
-        val part = SIZE / step
-        val x0 = (tile.x % step) * part; val y0 = (tile.y % step) * part
-        // Twee pixels extra rondom, uit de buurtegels: één voor het vervagen, één om lijnen over de naad te laten doorlopen.
-        val n = part + 4
-        val near = HashMap<Pair<Int, Int>, FloatArray?>()
-        val grid = FloatArray(n * n) { i ->
-            val x = x0 + i % n - 2; val y = y0 + i / n - 2
-            val side = Math.floorDiv(x, SIZE) to Math.floorDiv(y, SIZE)
-            val there = near.getOrPut(side) { heights(source.copy(x = source.x + side.first, y = source.y + side.second)) }
-            if (there != null) there[Math.floorMod(y, SIZE) * SIZE + Math.floorMod(x, SIZE)]
-            else near.getOrPut(0 to 0) { heights(source) }!![y.coerceIn(0, SIZE - 1) * SIZE + x.coerceIn(0, SIZE - 1)]
-        }
+        val cut = heights.cut(tile)
+        if (cut == null) { missing += tile; return FeatureCollection.fromFeatures(emptyList<Feature>()) }
+        val source = cut.source
+        val n = cut.part + 4
         val interval = Contours.interval(zoom)
-        val smooth = Contours.smooth(grid, n)
+        val smooth = Contours.smooth(cut.points, n)
         val m = n - 2
         val window = FloatArray(m * m) { smooth[(it / m + 1) * n + it % m + 1] }
         val features = Contours.trace(window, m, interval).map { line ->
             val points = (0 until line.points.size / 2).map { i ->
-                org.maplibre.geojson.Point.fromLngLat(Geo.lon(source.x + (x0 + line.points[2 * i] - .5) / SIZE, z), Geo.lat(source.y + (y0 + line.points[2 * i + 1] - .5) / SIZE, z))
+                org.maplibre.geojson.Point.fromLngLat(Geo.lon(source.x + (cut.x + line.points[2 * i] - .5) / SIZE, source.z), Geo.lat(source.y + (cut.y + line.points[2 * i + 1] - .5) / SIZE, source.z))
             }
             Feature.fromGeometry(LineString.fromLngLats(points)).apply {
                 addNumberProperty("hoogte", line.height)

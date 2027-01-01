@@ -63,13 +63,13 @@ class FamoTest {
 
     @Test fun elkeStijlIsVolledig() {
         for (dark in listOf(true, false)) for (base in BaseMap.entries) for (rail in RailMode.entries + null) {
-            val style = JSONObject(MapStyle.json(dark, base, rail))
+            val style = JSONObject(MapStyle.json(Look(dark, base, rail)))
             val layers = style.getJSONArray("layers").let { a -> List(a.length()) { a.getJSONObject(it) } }
             assertEquals("unieke namen", layers.size, layers.map { it.getString("id") }.toSet().size)
             layers.forEach { l ->
                 if (l.has("source")) assertTrue(style.getJSONObject("sources").has(l.getString("source")))
                 val visible = l.optJSONObject("layout")?.optString("visibility") != "none"
-                if (l.getString("id").startsWith(MapStyle.RAIL_PREFIX)) assertEquals(l.getString("id"), MapStyle.railVisible(l.getString("id"), rail), visible)
+                if (l.getString("id").startsWith(MapStyle.RAIL_PREFIX)) assertEquals(l.getString("id"), rail != null && (l.getString("id") == "spoor-station" || l.getString("id").startsWith("spoor-${rail.name}-")), visible)
             }
             if (base != BaseMap.SATELLITE) assertTrue(layers.any { it.getString("id") == MapStyle.ABOVE_CONTOURS })
         }
@@ -97,7 +97,7 @@ class FamoTest {
 
     @Test fun eigenLagenBotsenNietMetDeStijl() {
         for (dark in listOf(true, false)) for (base in BaseMap.entries) {
-            val o = org.json.JSONObject(MapStyle.json(dark, base, RailMode.INFRA, true))
+            val o = org.json.JSONObject(MapStyle.json(Look(dark, base, RailMode.INFRA, Cycle.entries.toSet(), Ov.entries.toSet())))
             val ids = o.getJSONArray("layers").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("id") } }
             assertEquals("dubbele naam in de stijl", ids.size, ids.toSet().size)
             assertEquals(emptyList<String>(), MapControl.OWN.filter { it in ids || it in o.getJSONObject("sources").keys().asSequence() })
@@ -122,9 +122,65 @@ class FamoTest {
         assertEquals("een duidelijk antwoord herhalen we niet", 1, n)
     }
 
-    @Test fun fietspadenUitTeZetten() {
-        fun shown(paths: Boolean) = org.json.JSONObject(MapStyle.json(false, BaseMap.PLAIN, null, false, paths)).getJSONArray("layers").let { a -> (0 until a.length()).map(a::getJSONObject).single { it.getString("id") == MapStyle.CYCLE_PATHS } }
-            .getJSONObject("layout").optString("visibility", "visible")
-        assertEquals("visible", shown(true)); assertEquals("none", shown(false))
+    private fun visible(look: Look) = JSONObject(MapStyle.json(look)).getJSONArray("layers").let { a -> (0 until a.length()).map(a::getJSONObject) }
+        .filter { it.optJSONObject("layout")?.optString("visibility") != "none" }.map { it.getString("id") }
+
+    @Test fun elkOnderdeelApartTeSchakelen() {
+        val none = Look(true, BaseMap.TOPO, null, emptySet(), emptySet(), emptySet())
+        fun added(look: Look) = visible(look) - visible(none).toSet()
+        assertEquals(listOf(MapStyle.CYCLE_PATHS), added(none.copy(cycle = setOf(Cycle.PATHS))))
+        assertEquals(listOf("knoop-lijn", "knoop-punt", MapStyle.NODES), added(none.copy(cycle = setOf(Cycle.NODES))))
+        assertEquals(listOf(Shade.ID), added(none.copy(relief = setOf(Relief.SHADE))))
+        for (o in Ov.entries) added(none.copy(ov = setOf(o))).let { a ->
+            assertFalse("haltes niet dubbel", "poi-halte" in visible(none.copy(ov = setOf(o))))
+            assertTrue(o.name, a.size >= 4 && a.all { it.startsWith("net-${o.name}-") })
+            assertTrue(MapStyle.stopImage(o) in a && "net-${o.name}-lijn" in a)
+        }
+        // De hoogtelijnen voegt de kaart zelf toe, maar volgen dezelfde regel.
+        assertEquals(listOf(true, false), listOf(setOf(Relief.LINES), setOf(Relief.SHADE)).map { MapStyle.visible("hoogtelijn-groot", none.copy(relief = it)) })
+        assertNull(MapStyle.visible("water", none))
+        MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, RailMode.INFRA, emptySet(), Ov.entries.toSet()))) }
+    }
+
+    @Test fun laagOnthoudtHaarOnderdelen() {
+        val both = Pick(true, Cycle.entries.toSet())
+        assertEquals(Pick(true, setOf(Cycle.PATHS)), both.flip(Cycle.NODES))
+        val off = both.flip(Cycle.NODES).flip(Cycle.PATHS)
+        assertEquals("het laatste uitzetten zet de laag uit", emptySet<Cycle>(), off.shown); assertFalse(off.on)
+        assertEquals("en weer aan geeft wat er stond", setOf(Cycle.PATHS), off.turn(true, Cycle.entries).shown)
+        assertEquals("een lege laag toont alles", Cycle.entries.toSet(), Pick(false, emptySet<Cycle>()).turn(true, Cycle.entries).shown)
+        assertEquals(setOf(Cycle.PATHS), both.turn(false, Cycle.entries).flip(Cycle.PATHS).shown)
+    }
+
+    @Test fun schaduwKomtUitHetNoordwesten() {
+        assertEquals("vlak land blijft zoals het is", 0f, Shade.intensity(0f, 0f), 1e-4f)
+        assertTrue("stijgt naar het zuidoosten: licht", Shade.intensity(.2f, .2f) > .03f)
+        assertTrue("stijgt naar het noordwesten: schaduw", Shade.intensity(-.2f, -.2f) < -.3f)
+        assertTrue("ook een zachte helling is te zien", Shade.intensity(-.02f, -.02f) < -.1f)
+        for (dx in -30..30) for (dy in -30..30) assertTrue(Shade.intensity(dx / 10f, dy / 10f) in -.721f..(.261f))
+    }
+
+    @Test fun schaduwtegel() {
+        // Een vlak dat 1 m per 10 m naar het noordwesten stijgt, geeft overal dezelfde schaduw, hoe ver je ook inzoomt.
+        for (part in listOf(256, 128, 64)) {
+            val n = part + 4
+            val image = Shade.draw(FloatArray(n * n) { i -> -(i % n + i / n) * 2f }, part, 20.0)
+            assertEquals(1, image.toSet().size)
+            assertEquals(-Shade.intensity(-.1f, -.1f) * 255, (image[0] ushr 24).toFloat(), 1f)
+            assertEquals("zwart", 0, image[0] and 0xFFFFFF)
+        }
+        assertEquals(0, Shade.draw(FloatArray(68 * 68) { 100f }, 64, 20.0).maxOf { it ushr 24 })
+        assertEquals(24.0, Shade.metres(Geo.tiles(Box(51.05, 3.72, 51.05, 3.72), 12).single()), .5)
+    }
+
+    @Test fun schaduwSluitAanOverDeNaad() {
+        fun h(x: Int, y: Int) = 40 * kotlin.math.sin(x / 9.0).toFloat() + 25 * kotlin.math.cos(y / 7.0).toFloat()
+        fun tile(x0: Int) = Shade.draw(FloatArray(68 * 68) { h(x0 + it % 68 - 2, it / 68 - 2) }, 64, 20.0)
+        fun signed(c: Int) = (c ushr 24) * if (c and 0xFFFFFF == 0) -1 else 1
+        val left = tile(0); val right = tile(64)
+        for (y in 0 until 256) {
+            val step = signed(left[y * 256 + 255]) - signed(left[y * 256 + 254])
+            assertEquals("rij $y", signed(left[y * 256 + 255]) + step.toFloat(), signed(right[y * 256]).toFloat(), 12f)
+        }
     }
 }

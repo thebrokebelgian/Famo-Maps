@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.components.LiquidBottomTab
@@ -77,8 +80,9 @@ fun FamoApp(ui: Ui) {
     val start = remember { ui.start.let { CameraPosition.Builder().target(LatLng(it.first, it.second)).zoom(it.third).build() } }
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
-    val nodes = ui.nodes || ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode, nodes, ui.paths) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }, nodes, ui.paths) }
+    val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
+    val look = Look(dark, ui.base, ui.railMode.takeIf { ui.rail }, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief)
+    LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
 
@@ -166,7 +170,7 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
         if (searching) Results(ui) { onSearching(false) }
         else Column(Modifier.align(Alignment.End).width(52.dp).clip(RoundedCornerShape(26.dp)).glass(26.dp).glassEdge(26.dp).padding(vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersModal(ui, overlay::close) } }
+            SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersSheet(ui, overlay::close) } }
             if (ui.tracker.on) SideButton(Glyph.TRAIN, "Trein zoeken", false) { overlay.show { TrainsModal(ui, overlay::close) } }
             if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat()) { control.north() }
             SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
@@ -296,33 +300,63 @@ private fun PlaceCard(ui: Ui, p: Place) {
 }
 
 @Composable
-private fun LayersModal(ui: Ui, onClose: () -> Unit) {
+private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f)
-    LiquidModal("Kaartlagen", onClose, dismiss = "Klaar") {
+    val night = isDark || ui.base == BaseMap.SATELLITE
+    fun tint(code: String) = Color(code.toColorInt())
+    // De kaart blijft bedienbaar: wie daar een plek kiest, wil het paneel niet meer.
+    val before = remember { ui.selected }
+    LaunchedEffect(ui.selected) { if (ui.selected != null && ui.selected != before) onClose() }
+    LiquidSheet("Kaartlagen", onClose) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BaseMap.entries.forEach { b -> BaseTile(b, ui.base == b, Modifier.weight(1f)) { ui.choose(b) } }
         }
+        if (ui.base == BaseMap.TOPO) Parts(Relief.entries, ui.relief, { it.label }, { accent }, ui::flip)
         HorizontalDivider(color = line)
-        ToggleRow("Fietspaden", ui.paths, "De paarse lijnen", framed = false, onChange = ui::showPaths)
-        HorizontalDivider(color = line)
-        ToggleRow("Fietsknooppunten", ui.nodes, "Ingezoomd zie je ook de nummers", framed = false, onChange = ui::showNodes)
-        HorizontalDivider(color = line)
-        ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, onChange = ui.tracker::show)
-        if (ui.tracker.on) TrainLegend()
-        HorizontalDivider(color = line)
-        ToggleRow("Spoorweglaag", ui.rail, "Bovenop de gekozen kaart", framed = false, onChange = ui::showRail)
-        if (ui.rail) RailMode.entries.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { m ->
-                    val on = ui.railMode == m
-                    Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Rail) else Modifier).selectable(on, role = Role.RadioButton) { ui.choose(m) }.heightIn(min = 46.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text(m.label, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
+        ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten en fietspaden", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
+        if (ui.cycle.on) Parts(Cycle.entries, ui.cycle.shown, { it.label }, { tint(if (it == Cycle.NODES) MapStyle.nodeColor(night) else MapStyle.cycleColor(night)) }) { ui.pickCycle(ui.cycle.flip(it)) }
+        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes in de Benelux", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
+        if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
+        ToggleRow("Spoorweglaag", ui.rail, "Sporen, snelheid en seinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }, onChange = ui::showRail)
+        if (ui.rail) {
+            RailMode.entries.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { m ->
+                        val on = ui.railMode == m
+                        Box(Modifier.weight(1f).field().then(if (on) Modifier.background(Famo.Rail) else Modifier).selectable(on, role = Role.RadioButton) { ui.choose(m) }.heightIn(min = 46.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(m.label, style = MaterialTheme.typography.labelLarge, color = if (on) Famo.Night else MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
             }
+            RailLegend(ui.railMode)
         }
-        if (ui.rail) RailLegend(ui.railMode)
+        ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, leading = { LayerIcon(Glyph.TRAIN, accent) }, onChange = ui.tracker::show)
+        if (ui.tracker.on) TrainLegend()
+    }
+}
+
+@Composable
+private fun LayerIcon(glyph: Glyph, color: Color) =
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(color), contentAlignment = Alignment.Center) { Icon(glyph, tint = on(color)) }
+
+/** Donkere of witte tekst, naargelang de kleur eronder. */
+private fun on(color: Color) = if (color.luminance() > .22f) Famo.Night else Color.White
+
+/** Onderdelen van een laag, elk apart aan of uit, in de kleur waarin ze op de kaart staan. */
+@Composable
+private fun <T> Parts(all: List<T>, shown: Set<T>, label: (T) -> String, color: @Composable (T) -> Color, onTap: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        all.forEach { part ->
+            val active = part in shown
+            val tint = color(part)
+            Row(Modifier.weight(1f).field().then(if (active) Modifier.background(tint) else Modifier).toggleable(active, role = Role.Checkbox) { onTap(part) }.heightIn(min = 46.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                Box(Modifier.size(14.dp, 5.dp).clip(CircleShape).background(if (active) on(tint) else tint))
+                Text(label(part), style = MaterialTheme.typography.labelLarge, color = if (active) on(tint) else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -335,7 +369,7 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
     Column(modifier.clip(shape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.White.copy(alpha = if (dark) .06f else .40f))
         .border(if (on) 2.dp else 1.dp, if (on) accent else scheme.onSurface.copy(alpha = .20f), shape).selectable(on, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))) {
+        Canvas(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))) {
             val w = size.width; val h = size.height
             fun curve(vararg p: Float) = Path().apply { moveTo(p[0] * w, p[1] * h); cubicTo(p[2] * w, p[3] * h, p[4] * w, p[5] * h, p[6] * w, p[7] * h) }
             val photo = base == BaseMap.SATELLITE
@@ -348,6 +382,8 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
             drawPath(curve(-.1f, .95f, .3f, .55f, .5f, 1f, 1.1f, .5f), if (photo) Color(0xFF274B58) else if (dark) Color(0xFF1F4A70) else Color(0xFFBFD9F2), style = Stroke(h * .16f))
             if (base == BaseMap.TOPO) {
                 val c = if (dark) Color(0xFFB59C7C) else Color(0xFF8A7350)
+                drawCircle(Brush.linearGradient(listOf(Color.White.copy(alpha = .25f), Color.Transparent, Color.Black.copy(alpha = if (dark) .6f else .4f)),
+                    Offset(w * .66f - h * .6f, -h * .26f), Offset(w * .66f + h * .6f, h * .94f)), h * .84f, Offset(w * .66f, h * .34f))
                 for (i in 1..5) drawCircle(c.copy(alpha = .7f), h * (.14f + i * .15f), Offset(w * .66f, h * .34f), style = Stroke(1.dp.toPx()))
             } else {
                 val road = if (photo) Color.White.copy(alpha = .55f) else if (dark) Color(0xFFA67C42) else Color(0xFFFFCC88)
@@ -355,7 +391,7 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
                 drawPath(curve(.78f, -.1f, .7f, .4f, .86f, .6f, .72f, 1.1f), road, style = Stroke(2.dp.toPx()))
             }
         }
-        Text(base.label, Modifier.padding(vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
+        Text(base.label, Modifier.padding(vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
     }
 }
 
@@ -465,7 +501,7 @@ private fun SourcesModal(onClose: () -> Unit) {
     val uri = LocalUriHandler.current
     LiquidModal("Bronnen", onClose, dismiss = "Sluiten") {
         listOf(
-            Triple("OpenStreetMap", "Kaartgegevens, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
+            Triple("OpenStreetMap", "Kaartgegevens, spoor, fietsknooppunten, lijnen en haltes, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
             Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
             Triple("MapTiler en OSM Bright", "Kleuren van de kaart, CC BY 4.0", "https://github.com/openmaptiles/osm-bright-gl-style"),
             Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),

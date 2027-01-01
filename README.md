@@ -2,10 +2,12 @@
 
 Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en de kaartkleuren van MapTilers open stijl OSM Bright.
 
-## Wat er nu in zit (0.5)
-- **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëf en hoogtelijnen) en satelliet.
+## Wat er nu in zit (0.6)
+- **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëfschaduw en hoogtelijnen, elk apart te kiezen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem zegt welk nummer je volgt. Werkt offline.
+- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden), openbaar vervoer (trein, tram, bus) en spoor. Elk onderdeel is apart aan te klikken.
+- **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland en Luxemburg. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
 - **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
@@ -17,7 +19,8 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 ## Code
 - `MapStyle.kt` de volledige kaartstijl als MapLibre-JSON, `MapScreen.kt` de kaart en de brug naar Compose.
 - `Tiles.kt` haalt, bewaart en downloadt tegels. De kaart vraagt alles aan `famo.tegels`; `Tiles` beslist of het van het toestel of van internet komt.
-- `Contours.kt` tekent hoogtelijnen op het toestel uit hoogtetegels.
+- `Layers.kt` beschrijft wat de kaart toont (`Look`) en lagen met onderdelen (`Pick`). `MapStyle.visible` beslist op één plek wat zichtbaar is.
+- `Heights.kt` leest hoogtetegels. `Contours.kt` maakt er hoogtelijnen van, `Shade.kt` reliëfschaduw met de formule van Organic Maps (licht uit het noordwesten, 45°).
 - `Route.kt` leest een route van BRouter, `Guide.kt` volgt ze en beslist wat er gezegd wordt (zonder Android, dus volledig getest), `Names.kt` haalt straatnamen uit de kaarttegels.
 - `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
@@ -27,7 +30,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
-- `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap, `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten.
+- `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap, `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.
 
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
@@ -42,10 +45,11 @@ Android 8.0+ (API 26). Het volledige glaseffect vraagt Android 13 of hoger. JDK 
 ```bash
 tools/spoor.sh   # één keer, downloadt ongeveer 11 GB; vraagt osmium-tool en tippecanoe
 tools/knopen.sh  # idem, vraagt ook het Python-pakket osmium
+tools/ov.sh      # ongeveer 2 GB, vraagt hetzelfde
 gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
-GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder die bestanden bouwt en werkt de app ook, maar zonder spoorlaag en knooppunten. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
+GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder die bestanden bouwt en werkt de app ook, maar zonder spoorlaag, knooppunten en OV-laag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
 
 Alle builds gebruiken dezelfde debug-sleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden.
 

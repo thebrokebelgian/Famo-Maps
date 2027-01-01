@@ -121,12 +121,20 @@ class Store(context: Context) {
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()
 
-    var paths: Boolean
-        get() = prefs.getBoolean("fietspaden", true)
-        set(v) = prefs.edit().putBoolean("fietspaden", v).apply()
-    var nodes: Boolean
-        get() = prefs.getBoolean("knooppunten", false)
-        set(v) = prefs.edit().putBoolean("knooppunten", v).apply()
+    private inline fun <reified T : Enum<T>> parts(key: String): Set<T>? = prefs.getString(key, null)?.split(",")?.mapNotNull { v -> enumValues<T>().firstOrNull { it.name == v } }?.toSet()
+    private fun <T : Enum<T>> text(parts: Set<T>) = parts.joinToString(",") { it.name }
+
+    /** Voor versie 0.6 stonden fietspaden en knooppunten elk apart; die keuze blijft gelden. */
+    var cycle: Pick<Cycle>
+        get() = setOfNotNull(Cycle.PATHS.takeIf { prefs.getBoolean("fietspaden", true) }, Cycle.NODES.takeIf { prefs.getBoolean("knooppunten", false) })
+            .let { old -> Pick(prefs.getBoolean("fietslaag", old.isNotEmpty()), parts<Cycle>("fietsdelen") ?: old) }
+        set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).apply()
+    var ov: Pick<Ov>
+        get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.entries.toSet())
+        set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).apply()
+    var relief: Set<Relief>
+        get() = parts<Relief>("relief") ?: Relief.entries.toSet()
+        set(v) = prefs.edit().putString("relief", text(v)).apply()
     var trains: Boolean
         get() = prefs.getBoolean("treinen", false)
         set(v) = prefs.edit().putBoolean("treinen", v).apply()

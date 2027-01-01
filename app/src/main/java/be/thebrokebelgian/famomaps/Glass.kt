@@ -219,13 +219,14 @@ fun Modifier.field(): Modifier {
 }
 
 @Composable
-fun ToggleRow(label: String, checked: Boolean, detail: String? = null, framed: Boolean = true, onChange: (Boolean) -> Unit) {
+fun ToggleRow(label: String, checked: Boolean, detail: String? = null, framed: Boolean = true, leading: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
     val state = rememberUpdatedState(checked)
     val change = rememberUpdatedState(onChange)
     Row(Modifier.fillMaxWidth().then(if (framed) Modifier.field() else Modifier)
         .toggleable(checked, role = Role.Switch, onValueChange = onChange)
-        .padding(horizontal = if (framed) 16.dp else 0.dp, vertical = 12.dp),
+        .padding(horizontal = if (framed) 16.dp else 0.dp, vertical = if (leading == null) 12.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        leading?.invoke()
         Column(Modifier.weight(1f)) { Text(label); if (detail != null) Detail(detail) }
         LiquidToggle(selected = { state.value }, onSelect = { change.value(it) }, backdrop = LocalBackdrop.current)
     }
@@ -255,6 +256,7 @@ enum class Glyph(val path: String) {
     NORTH("M12 4l5 15 -5 -3.500 -5 3.500z"),
     PIN("M12 21c-1.8 -4.5 -7 -6.5 -7 -11.5a7 7 0 0 1 14 0c0 5 -5.2 7 -7 11.5zM12 7.5a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4z"),
     TRAIN("M9 3h6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6a4 4 0 0 1 -4 -4v-6a4 4 0 0 1 4 -4zM5 10h14M8 18l-2 3M16 18l2 3"),
+    RAIL("M8 3L5 21M16 3l3 18M7.2 8h9.6M6.5 13h11M5.7 18h12.6"),
     BIKE("M6 12.5a4 4 0 1 0 0 8a4 4 0 1 0 0 -8zM18 12.5a4 4 0 1 0 0 8a4 4 0 1 0 0 -8zM6 16.5L9.5 9h6L18 16.5M9.5 9l3.5 7.5H6M13 16.5L15.5 9M8 9h3M15.5 9L14.7 6H17"),
     WALK("M13 3.2a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0 -3.4zM12.5 9L11 14l3.5 3 1 4.5M11 14l-1.5 4L7 21.5M12.5 9L9 10.5 7.8 13.5M12.5 9l2.3 3 2.7 .8"),
     BUS("M7 4h10a2.500 2.500 0 0 1 2.500 2.500V17h-15V6.500A2.500 2.500 0 0 1 7 4zM4.500 11.500h15M7.500 17v2.500M16.500 17v2.500M8 14.300h.1M16 14.300h.1"),
@@ -340,6 +342,34 @@ fun LiquidModal(title: String, onDismiss: () -> Unit, confirm: String? = null, o
                         if (confirm != null) FormButton(confirm, Modifier.weight(1f), primary = true, enabled = enabled, onClick = onConfirm)
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Paneel onderaan, zonder sluier: de kaart erboven blijft zichtbaar en bedienbaar, zodat je meteen ziet wat een keuze doet.
+ * Hoogstens twee derde van het scherm; de rest scrolt.
+ */
+@Composable
+fun LiquidSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(34.dp)
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, spring(.72f, 386f, .0005f)) }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = maxHeight * .66f).graphicsLayer {
+            val p = enter.value
+            alpha = p.coerceIn(0f, 1f); translationY = (1f - p) * 60.dp.toPx()
+        }.clip(shape).glass(34.dp, Material.MODAL).border(1.5.dp, rim(false), shape)
+            .semantics { paneTitle = title }.pointerInput(Unit) { detectTapGestures {} }.padding(start = 20.dp, end = 20.dp, top = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    FormButton("Klaar", primary = true) { onDismiss() }
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
             }
         }
     }

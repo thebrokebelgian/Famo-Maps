@@ -105,6 +105,7 @@ class TileStore(context: Context) : SQLiteOpenHelper(context, "tegels.db", null,
 }
 
 class Tiles(private val store: TileStore) : Interceptor {
+    val heights = Heights(this)
     private val net = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 12 }).build()
     /** OpenFreeMap zet de datum van de kaart in het adres; dat adres vragen we dus eerst op. */
@@ -119,10 +120,12 @@ class Tiles(private val store: TileStore) : Interceptor {
         if (request.url.host != HOST) return chain.proceed(request)
         val path = request.url.pathSegments
         val layer = Layer.of(path[0])
-        val data = if (layer == null) font(path[1], path[2]) else load(layer, TileId(path[1].toInt(), path[2].toInt(), path[3].toInt()))
+        fun tile() = TileId(path[1].toInt(), path[2].toInt(), path[3].toInt())
+        val data = if (layer != null) load(layer, tile()) else if (path[0] == Shade.ID) heights.shade(tile()) else font(path[1], path[2])
+        val type = layer?.type ?: if (path[0] == Shade.ID) "image/png" else "application/x-protobuf"
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(if (data.isEmpty()) 204 else 200).message("OK").header("Cache-Control", "max-age=3600")
-            .body(data.toResponseBody((layer?.type ?: "application/x-protobuf").toMediaType())).build()
+            .body(data.toResponseBody(type.toMediaType())).build()
     }
 
     private fun font(stack: String, range: String): ByteArray = cached("font/$stack/$range", 365, false) {
@@ -219,7 +222,7 @@ class Tiles(private val store: TileStore) : Interceptor {
         const val AGENT = "FamoMaps/${BuildConfig.VERSION_NAME} (Android; open source)"
         const val CACHE_BYTES = 600L * 1024 * 1024
         private val FONT_RANGES = listOf("0-255.pbf", "256-511.pbf", "8192-8447.pbf")
-        /** Luchtfoto's zijn te zwaar en niet bedoeld om in bulk op te halen; die blijven beperkt tot de cache. Het spoor zit al in de app. */
+        /** Luchtfoto's zijn te zwaar en niet bedoeld om in bulk op te halen; die blijven beperkt tot de cache. Spoor, knooppunten en openbaar vervoer zitten al in de app. */
         private val OFFLINE = listOf(Layer.BASE to 0..14, Layer.HEIGHT to 8..12)
         /** Hoogtelijnen lopen door in de buurtegels, dus daarvan nemen we één rij extra mee. */
         private fun area(layer: Layer, box: Box, z: Int): Box = if (layer != Layer.HEIGHT) box else (360.0 / (1 shl z)).let { Box(box.south - it, box.west - it, box.north + it, box.east + it) }

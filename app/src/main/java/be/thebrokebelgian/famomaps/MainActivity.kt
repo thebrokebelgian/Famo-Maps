@@ -64,6 +64,14 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val control = MapControl(app, tiles)
     val snackbar = SnackbarHostState()
 
+    // Kaartlagen met onderdelen
+    var cycle by mutableStateOf(store.cycle); private set
+    var ov by mutableStateOf(store.ov); private set
+    var relief by mutableStateOf(store.relief); private set
+    fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v }
+    fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v }
+    fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }
+
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
     val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, direct, ::say) }
@@ -140,10 +148,6 @@ class Ui(app: Application) : AndroidViewModel(app) {
         }
     }
     // Fietsknooppunten
-    var nodes by mutableStateOf(store.nodes); private set
-    fun showNodes(on: Boolean) { nodes = on; store.nodes = on }
-    var paths by mutableStateOf(store.paths); private set
-    fun showPaths(on: Boolean) { paths = on; store.paths = on }
 
     /** Een tik op een knooppunt: het eerste begint een eigen route, elk volgende verlengt ze langs het netwerk. */
     private fun pickNode(number: String, at: Point) {
