@@ -32,6 +32,8 @@ tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
 tik 162 484; sleep 3; foto tik; sleep 12; foto later
 echo "na tik: $(adb shell pidof $P)"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
-adb logcat -d -v brief | grep -E "AndroidRuntime|F/DEBUG|F/libc|chromium|WebView|famomaps" | grep -v "D/" | grep -v "SystemServer\|Cronet\|Verification" | tail -170
+echo "== crash"; adb logcat -b crash -d -v brief | tail -90
+echo "== app"; adb logcat -d -v brief | grep -E "E/AndroidRuntime|famomaps|WebView|chromium" | grep -v "AppsFilter\|Cronet\|Verification\|ApkAssets\|PackageConfig" | tail -60
+echo "== anr"; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -A60 '"main" prio' | head -70
 tail -5 /tmp/emu.log
 exit 0
