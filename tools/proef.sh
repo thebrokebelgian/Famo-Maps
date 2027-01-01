@@ -11,7 +11,7 @@ timeout 120 adb wait-for-device || { cat /tmp/emu.log; exit 1; }
 for _ in $(seq 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 echo "opgestart: $(date +%T)"
 adb() { timeout 60 "$ANDROID_HOME/platform-tools/adb" "$@"; }
-adb shell settings put global window_animation_scale 0
+adb shell settings put global window_animation_scale 0; adb shell settings put global hide_error_dialogs 1
 timeout 240 "$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk | tail -1
 foto() { adb exec-out screencap -p > "/tmp/$1.png"; python3 -m pip -q install pillow >/dev/null 2>&1; python3 - "$1" <<'P'
 import sys,base64,io
@@ -25,7 +25,7 @@ adb shell "run-as $P mkdir -p shared_prefs"
 adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < tools/proef.xml
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity | tail -3
-sleep 25; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
+sleep 45; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
 foto start
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
 tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
