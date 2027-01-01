@@ -54,12 +54,13 @@ b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[0]) if m else None
 print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
 adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
-sed 's/zaken" value="true"/zaken" value="false"/; s/17.6/15.6/' tools/proef.xml > /tmp/pad.xml; begin /tmp/pad.xml; foto paden; leeft "paden"
-sed 's/LIGHT/DARK/' /tmp/pad.xml > /tmp/pad2.xml; begin /tmp/pad2.xml; foto donker; leeft "donker"
-plaats 3.7252 51.0543; (for _ in $(seq 90); do "$ANDROID_HOME/platform-tools/adb" emu geo fix 3.7252 51.0543 >/dev/null; sleep 1; done) &
-sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string>/' tools/proef.xml > /tmp/ov.xml
-begin /tmp/ov.xml; tik 215 85; sleep 3; adb shell input text Antwerpen-Centraal; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 22; foto ov; tikop Voorkeuren; sleep 3; tikop Trein; sleep 1; tikop Bus; sleep 1; foto keuze; tikop Klaar; sleep 22; foto zonder; leeft "uitsluiten"
-begin /tmp/trein.xml; tikop "Trein zoeken"; sleep 16; deel "ES 4"; sleep 14; tikop Haltes; sleep 25; foto haltes; leeft "haltelijst"
+sed 's/<map>/<map><string name="ovdelen">BUS<\/string><boolean name="ovlaag" value="true" \/><boolean name="reviews" value="false" \/>/; s/zaken" value="true"/zaken" value="false"/; s/51.0533258;3.7216806;17.6/51.2235;4.3945;14.6/' tools/proef.xml > /tmp/boot.xml
+begin /tmp/boot.xml; foto kaart; leeft "kaart met steigers"
+tik 215 85; sleep 3; adb shell input text sint-annaveer; sleep 8; foto zoek; tikop "Het Steen"; sleep 6; tikop Vertrektijden; sleep 6; foto bord; leeft "bord van het veer"
+begin /tmp/boot.xml; tik 215 85; sleep 3; adb shell input text Lillo; sleep 8; tikop Lillo; sleep 6; tikop Vertrektijden; sleep 6; foto lillo; deel "Hemiksem"; sleep 5; foto afvaart; leeft "afvaart van de waterbus"
+plaats 4.3997 51.2213; (for _ in $(seq 90); do "$ANDROID_HOME/platform-tools/adb" emu geo fix 4.3997 51.2213 >/dev/null; sleep 1; done) &
+sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string>/' /tmp/boot.xml > /tmp/bootreis.xml
+begin /tmp/bootreis.xml; tik 215 85; sleep 3; adb shell input text Linkeroever; sleep 8; tikop Linkeroever; sleep 6; tikop Route; sleep 25; foto reis; leeft "reis met de boot"
 adb logcat -d -v brief | grep -E "FamoSpoor|FamoRoute" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90

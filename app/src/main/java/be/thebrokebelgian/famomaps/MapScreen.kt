@@ -91,13 +91,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val m = map ?: return
         if (look.depth != (before?.depth ?: false) && !guiding) m.easeCamera(CameraUpdateFactory.tiltTo(tilt), 500)
         val style = m.style
-        if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); return }
+        if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); boats(style); return }
         m.setStyle(ovImages(Style.Builder().fromJson(MapStyle.json(look)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!), look.dark || look.base == BaseMap.SATELLITE)) { s ->
             if (look.base == BaseMap.TOPO) contours(s, look.dark)
             // Wat intussen geschakeld werd, en de hoogtelijnen die niet in de stijl zelf zitten.
             visibility(s, shown ?: look)
             routes(s)
             velo(s)
+            boats(s)
             trains(s)
             pin(s)
             if (guiding) guiding = false else if (located) locate(s)
@@ -206,7 +207,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
             near?.text("id")?.let { pick(it); return }
         }
-        val layers = (MapStyle.TAPPABLE + VELO).filter { m.style?.getLayer(it) != null }.toTypedArray()
+        val layers = (MapStyle.TAPPABLE + VELO + BOAT).filter { m.style?.getLayer(it) != null }.toTypedArray()
         val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
             val p = it.geometry() as org.maplibre.geojson.Point
@@ -256,6 +257,39 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true), PropertyFactory.textColor(MapStyle.textColor(night)))
         val under = listOf(TRAIN, PIN).firstOrNull { style.getLayer(it) != null }
         if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
+    }
+    /** Aanlegplaatsen van de boten in Antwerpen; eens gezet veranderen ze niet meer. */
+    var piers: List<Pier> = emptyList()
+        set(v) { field = v; map?.style?.takeIf { it.isFullyLoaded }?.let(::boats) }
+    private fun boats(style: Style) {
+        val seen = shown?.ov?.contains(Ov.BOAT) == true
+        val old = style.getLayer(BOAT)
+        if (old != null) { old.setProperties(PropertyFactory.visibility(if (seen) Property.VISIBLE else Property.NONE)); return }
+        if (piers.isEmpty() || !seen) return
+        if (style.getSource(BOAT) == null) style.addSource(GeoJsonSource(BOAT, FeatureCollection.fromFeatures(piers.map { p ->
+            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(p.at.lon, p.at.lat)).apply { addStringProperty("naam", p.name); addStringProperty("stand", p.detail) }
+        })))
+        style.addImage(BOAT, drawBoat())
+        val layer = SymbolLayer(BOAT, BOAT).withProperties(PropertyFactory.iconImage(BOAT), PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(9, .5f), Expression.stop(13, .85f), Expression.stop(15, 1f))),
+            PropertyFactory.textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(11.5f, Expression.get("naam")))), PropertyFactory.textFont(arrayOf("Noto Sans Bold")), PropertyFactory.textSize(12f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP), PropertyFactory.textOffset(arrayOf(0f, 1.1f)), PropertyFactory.textOptional(true), PropertyFactory.textColor(MapStyle.textColor(night)),
+            PropertyFactory.textHaloColor(if (night) "#1A1C1F" else "#FFFFFF"), PropertyFactory.textHaloWidth(1.8f))
+        layer.minZoom = 8.5f
+        val under = listOf(TRAIN, PIN).firstOrNull { style.getLayer(it) != null }
+        if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
+    }
+    private fun drawBoat(): android.graphics.Bitmap {
+        val d = context.resources.displayMetrics.density; val size = (26 * d).toInt()
+        return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+            val c = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); val m = size / 2f
+            p.color = android.graphics.Color.WHITE; c.drawCircle(m, m, m, p)
+            p.color = android.graphics.Color.parseColor(MapStyle.ovColor(Ov.BOAT, false)); c.drawCircle(m, m, m - 1.8f * d, p)
+            val path = androidx.core.graphics.PathParser.createPathFromPathData(Glyph.FERRY.path)
+            val k = 15.5f * d / 24; path.transform(android.graphics.Matrix().apply { setScale(k, k); postTranslate(m - 12 * k, m - 12 * k) })
+            p.color = android.graphics.Color.WHITE; p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND
+            c.drawPath(path, p)
+        }
     }
     private fun ring(d: VeloDock) = "$VELO-${d.level.name}-${d.eighths}"
     /** Ring met [eighths] achtsten gevuld, of een volle stip als dat null is. */
@@ -552,8 +586,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val ROUTE = "route"
         private const val TRAIN = "rijdend"
         private const val VELO = "velo"
+        private const val BOAT = "boot"
         /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
-        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO)
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO, BOAT)
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

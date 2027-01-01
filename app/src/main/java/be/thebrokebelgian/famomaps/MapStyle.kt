@@ -53,6 +53,7 @@ object MapStyle {
         Ov.TRAM -> if (dark) "#E883C1" else "#BE3A8C"
         Ov.BUS -> if (dark) "#FFD21F" else "#F5B800"
         Ov.LIVE -> routeColor(dark)
+        Ov.BOAT -> if (dark) "#6FB1E8" else "#2F6FA8"
     }
     fun nodeColor(dark: Boolean) = if (dark) "#4FC3C7" else "#00787E"
     private fun nodeFill(dark: Boolean) = if (dark) "#0E4A4D" else "#FFFFFF"
@@ -119,7 +120,7 @@ object MapStyle {
         id == CYCLE_PATHS -> Cycle.PATHS in look.cycle
         id.startsWith("$OV_PREFIX-") -> look.ov.any { id.startsWith("$OV_PREFIX-${it.name}-") }
         id == DEPTH -> look.depth
-        id == POI_STOPS -> look.ov.none { it != Ov.LIVE }
+        id == POI_STOPS -> look.ov.none { it != Ov.LIVE && it != Ov.BOAT }
         id == "poi" -> look.spots.isEmpty()
         id == POI_REST -> look.spots.isNotEmpty()
         id.startsWith("plek-") -> look.spots.any { spotImage(it) == id }

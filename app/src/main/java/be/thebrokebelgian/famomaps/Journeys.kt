@@ -162,7 +162,8 @@ fun JourneyModal(ui: Ui, onClose: () -> Unit) {
         Column {
             j.legs.forEachIndexed { i, l -> LegBlock(ui, l, i == 0, i == j.legs.lastIndex) }
         }
-        j.rides.mapNotNull { it.company }.distinct().takeIf { it.isNotEmpty() }?.let { Detail("Met ${it.joinToString(", ")}. Gegevens via Transitous.") }
+        j.rides.mapNotNull { it.company }.distinct().takeIf { it.isNotEmpty() }?.let { Detail("Met ${it.joinToString(", ")}." + if (j.id.startsWith("boot")) "" else " Gegevens via Transitous.") }
+        if (j.id.startsWith("boot")) j.rides.forEach { Detail(Boats.note(it.line, j.start.local().toLocalDate()) + " De wandeltijd is een schatting.") }
     }
 }
 
@@ -340,6 +341,7 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
             all == null -> Busy("Vertrektijden ophalen")
             all.isEmpty() -> Text("Hier vertrekt de komende uren niets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
+                all.filter { it.trip?.startsWith("boot") == true }.map { it.line }.distinct().forEach { Detail(Boats.note(it, LocalDate.now())) }
                 var last = LocalDate.now()
                 all.forEach { d ->
                     val on = d.halt.time!!.local().toLocalDate()

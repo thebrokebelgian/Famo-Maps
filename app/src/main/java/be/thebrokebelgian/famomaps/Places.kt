@@ -144,9 +144,11 @@ class Store(context: Context) {
         get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.LINES.toSet()).let { ov ->
             // Tot versie 0.9 hoorden de rijdende treinen bij een eigen spoorlaag.
             val trains = if (prefs.contains("spoorlaag")) prefs.getBoolean("spoorlaag", false) && "TRAINS" in prefs.getString("spoordelen", "")!! else prefs.getBoolean("treinen", false)
-            if (trains) Pick(true, ov.shown + Ov.LIVE) else ov
+            (if (trains) Pick(true, ov.shown + Ov.LIVE) else ov)
+                // De boten kwamen er in versie 0.15 bij; wie de laag al gebruikte, ziet ze meteen.
+                .let { if (prefs.getBoolean("veren", false)) it else Pick(it.on, it.parts.ifEmpty { Ov.LINES.toSet() } + Ov.BOAT) }
         }
-        set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).remove("spoorlaag").remove("spoordelen").remove("treinen").apply()
+        set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).putBoolean("veren", true).remove("spoorlaag").remove("spoordelen").remove("treinen").apply()
     var spots: Pick<Venue>
         get() = Pick(prefs.getBoolean("zaken", false), parts<Venue>("zaakdelen") ?: Venue.entries.toSet())
         set(v) = prefs.edit().putBoolean("zaken", v.on).putString("zaakdelen", text(v.parts)).apply()

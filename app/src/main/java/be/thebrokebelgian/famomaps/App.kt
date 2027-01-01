@@ -410,10 +410,10 @@ fun LayersSheet(ui: Ui, onClose: () -> Unit) {
             }
             if (Cycle.VELO in ui.cycle.shown) VeloLegend()
         }
-        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.LINES)) }
+        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.LINES + Ov.BOAT)) }
         if (ui.ov.on) {
             Parts(Ov.LINES, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
-            Parts(listOf(Ov.LIVE), ui.ov.shown, { it.label }, { accent }) { ui.pickOv(ui.ov.flip(it)) }
+            Parts(listOf(Ov.LIVE, Ov.BOAT), ui.ov.shown, { it.label }, { if (it == Ov.LIVE) accent else tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
             if (Ov.LIVE in ui.ov.shown) TrainLegend()
         }
         ToggleRow("Zaken en plekken", ui.venues.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Venue.SHOPS.color.toLong())) }) { ui.pickSpots(ui.venues.turn(it, Venue.entries)) }
@@ -582,6 +582,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("GoVolta", "Ingebouwde dienstregeling, voor als er geen internet is", GoVolta.PAGE),
             Triple("OpenOV en ilévia, SNCF via transport.data.gouv.fr", "Live vertraging in Nederland en Frankrijk (SNCF: ODbL)", "https://transport.data.gouv.fr/datasets/horaires-sncf"),
             Triple("Belgian Mobility", "Live vertraging van De Lijn en TEC", "https://data.belgianmobility.io"),
+            Triple("DeWaterbus en Agentschap MDK", "Dienstregeling van de waterbus en het Sint-Annaveer", "https://dewaterbus.be/pages/dienstregeling"),
             Triple("Velo Antwerpen", "Live aantal fietsen en vrije plaatsen, CC BY 4.0", "https://www.velo-antwerpen.be/nl"),
             Triple("iRail", "Sporen en live vertraging van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),

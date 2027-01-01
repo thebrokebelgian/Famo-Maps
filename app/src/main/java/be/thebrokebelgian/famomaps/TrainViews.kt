@@ -136,6 +136,7 @@ fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Tra
                 if (train.cancelled || d.cancelled) Warning("Deze rit gaat niet of niet volledig door.")
                 Detail(doing(train, train.spot(Instant.now())))
                 StopList(ui, train, train.spot(Instant.now()), Color(0xFF000000 or d.color.toLong()), d.ride, here)
+                if (train.id.startsWith("boot")) Detail(Boats.note(d.line, java.time.LocalDate.now()))
                 if (d.ride == Ride.TRAIN && train.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap.")
             }
             problem != null -> Text(problem!!, color = late)

@@ -119,6 +119,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private var fetchJob: Job? = null
 
     val roads = Roads(app)
+    /** Waterbus en veer in Antwerpen. */
+    private val boats by lazy { Boats(app.assets.open("veren.json").bufferedReader().use { it.readText() }) }
     /** Perronkanten, van het toestel gelezen zodra de app start. */
     var exits by mutableStateOf(Exits(emptyList())); private set
 
@@ -229,7 +231,12 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private suspend fun journeys(from: Point, to: Point, cursor: String?) {
         val asked = plan ?: return
         try {
-            val page = transit.plan(from, to, asked.time, asked.arrive, choice, cursor)
+            // De boten kent de reisplanner niet; die leggen we ernaast, als ze niet veel later aankomen dan de rest.
+            val water = if (cursor != null || Ride.FERRY in choice.skip) emptyList() else boats.journeys(from, to, asked.time ?: java.time.Instant.now(), asked.arrive)
+            val page = try { transit.plan(from, to, asked.time, asked.arrive, choice, cursor) } catch (e: IOException) { if (water.isEmpty()) throw e else Journeys(emptyList(), null, null) }.let { p ->
+                val last = p.list.maxOfOrNull { it.end }; val quick = p.list.minOfOrNull { it.minutes }
+                Journeys(p.list + water.filter { w -> last == null || w.end <= last.plusSeconds(900) && w.minutes <= quick!! + 30 }, p.earlier, p.later)
+            }
             val before = cursor != null && cursor == asked.earlier
             plan = plan?.let { p ->
                 val all = (if (before) page.list + p.journeys else p.journeys + page.list).distinctBy { j -> j.start to j.rides.map { it.trip } }.sortedBy { if (p.arrive) it.end else it.start }
@@ -263,6 +270,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     /** Laatste vertragingen ophalen; lukt het niet, dan blijft staan wat we hadden. */
     suspend fun refreshJourney(): Boolean {
         val old = journey ?: return false
+        if (boats.owns(old.id)) return true
         return try {
             val new = direct.fill(transit.refresh(old))
             if (journey === old) swap(old, new)
@@ -285,12 +293,15 @@ class Ui(app: Application) : AndroidViewModel(app) {
     }
     suspend fun departures(p: Place, ride: Ride?, count: Int): List<Departure> {
         val stop = p.name.takeIf { !p.detail.startsWith("Station") }
-        val list = try { transit.departures(p.at, stop, ride, count) } catch (e: RouteError) { if (ride == null) throw e; transit.departures(p.at, stop, null, count * 3).filter { it.ride == ride } }
-        return direct.fill(list)
+        val water = if (ride == null || ride == Ride.FERRY) boats.departures(p.at, java.time.Instant.now(), count) else emptyList()
+        // Aan een steiger van DeWaterbus of het veer toont het bord enkel de boten.
+        if (p.detail.endsWith(Boats.BUS) || p.detail.endsWith(Boats.FERRY)) return water
+        val list = try { transit.departures(p.at, stop, ride, count) } catch (e: RouteError) { if (ride == null) { if (water.isEmpty()) throw e else emptyList() } else transit.departures(p.at, stop, null, count * 3).filter { it.ride == ride } }
+        return (direct.fill(list) + water).sortedBy { it.halt.time }
     }
 
     /** De hele rit achter een rij op het vertrekbord, met sporen en vertraging. */
-    suspend fun trip(d: Departure): Train = tracker.full(d.trip ?: throw RouteError("Van deze rit kennen we de haltes niet."), d.ride == Ride.TRAIN)
+    suspend fun trip(d: Departure): Train = if (boats.owns(d.trip)) boats.trip(d.trip!!) ?: throw RouteError("Van deze afvaart kennen we de haltes niet.") else tracker.full(d.trip ?: throw RouteError("Van deze rit kennen we de haltes niet."), d.ride == Ride.TRAIN)
     suspend fun tracks(t: Train): Train = tracker.tracks(t)
     /** Toont een trein met zijn volledige traject op de kaart. */
     fun showTrip(t: Train, density: Float) {
@@ -344,6 +355,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         control.onTrain = { id -> if (plan == null && Nav.state == null) { select(null); tracker.tap(id) } }
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }
         viewModelScope.launch { exits = withContext(Dispatchers.IO) { Exits.load(app) } }
+        viewModelScope.launch { control.piers = withContext(Dispatchers.IO) { boats.piers } }
         measure()
     }
 
@@ -372,8 +384,9 @@ class Ui(app: Application) : AndroidViewModel(app) {
         if (text.trim().length < 2) { results = null; return }
         searching = viewModelScope.launch {
             delay(350)
-            try { results = search.find(text.trim(), control.position() ?: control.centre()) }
-            catch (e: IOException) { results = null; searchError = if (Net.offline(e)) "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel." else "De zoekserver antwoordt niet. Probeer het zo dadelijk opnieuw." }
+            val own = boats.find(text.trim())
+            try { results = own + search.find(text.trim(), control.position() ?: control.centre()) }
+            catch (e: IOException) { results = own.ifEmpty { null }; searchError = if (Net.offline(e)) "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel." else "De zoekserver antwoordt niet. Probeer het zo dadelijk opnieuw." }
         }
     }
 
