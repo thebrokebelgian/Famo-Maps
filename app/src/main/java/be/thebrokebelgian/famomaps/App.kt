@@ -333,8 +333,8 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
         if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
-        ToggleRow("Zaken en plekken", ui.spots.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Spot.SHOPS.color.toLong())) }) { ui.pickSpots(ui.spots.turn(it, Spot.entries)) }
-        if (ui.spots.on) Spot.entries.chunked(2).forEach { row -> Parts(row, ui.spots.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.spots.flip(it)) } }
+        ToggleRow("Zaken en plekken", ui.spots.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Venue.SHOPS.color.toLong())) }) { ui.pickSpots(ui.spots.turn(it, Venue.entries)) }
+        if (ui.spots.on) Venue.entries.chunked(2).forEach { row -> Parts(row, ui.spots.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.spots.flip(it)) } }
         ToggleRow("Spoorweglaag", ui.rail.on, "Infrastructuur en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }) { ui.pickRail(ui.rail.turn(it, Rail.entries)) }
         if (ui.rail.on) {
             Parts(Rail.entries, ui.rail.shown, { it.label }, { if (it == Rail.TRACKS) Famo.Rail else accent }) { ui.pickRail(ui.rail.flip(it)) }

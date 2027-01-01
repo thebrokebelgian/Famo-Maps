@@ -36,7 +36,7 @@ object MapStyle {
     /** Staan bij dezelfde soort, maar zijn geen zaak. */
     private val NO_SPOT = listOf("artwork", "post_box", "parcel_locker", "charging_station", "dormitory", "books")
     /** Laag en beeld van zaken; de app tekent de beelden zelf. */
-    fun spotImage(s: Spot) = "plek-${s.name}"
+    fun spotImage(s: Venue) = "plek-${s.name}"
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
     private const val RAIL = "spoor"
@@ -56,7 +56,7 @@ object MapStyle {
     fun nodeColor(dark: Boolean) = if (dark) "#4FC3C7" else "#00787E"
     private fun nodeFill(dark: Boolean) = if (dark) "#0E4A4D" else "#FFFFFF"
     /** Lagen waarop je kan tikken, belangrijkste eerst. */
-    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte", "spoor-station") + Spot.entries.map(::spotImage) + listOf("poi", "poi-overig", "poi-halte", "plaats-klein", "plaats-groot", "top")
+    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte", "spoor-station") + Venue.entries.map(::spotImage) + listOf("poi", "poi-overig", "poi-halte", "plaats-klein", "plaats-groot", "top")
 
     fun groundColor(dark: Boolean) = (if (dark) night else day).ground
     fun cycleColor(dark: Boolean) = (if (dark) night else day).cycle
@@ -323,10 +323,10 @@ object MapStyle {
         val rank = arr("coalesce", arr("get", "rank"), 99)
         // Haltes apart: staat de OV-laag aan, dan tekent die ze al.
         val stop = any("class", "bus", "railway")
-        val spots = Spot.entries.associateWith { s ->
+        val spots = Venue.entries.associateWith { s ->
             val own = arr("all", any("class", s.kinds), arr("!", any("subclass", NO_SPOT)))
             // Een boekhandel staat in de tegels bij de bibliotheken.
-            if (s == Spot.SHOPS) arr("any", own, arr("==", arr("get", "subclass"), "books")) else own
+            if (s == Venue.SHOPS) arr("any", own, arr("==", arr("get", "subclass"), "books")) else own
         }
         val rest = arr("all", arr("!", stop), *spots.values.map { arr("!", it) }.toTypedArray())
         for ((id, which) in listOf("poi" to arr("!", stop), POI_REST to rest, POI_STOPS to stop)) text(id, "poi", arr("all", which, arr("<=", rank, arr("step", arr("zoom"), 3, 15.5, 8, 16.5, 25, 17.5, 999))), 14.0, local, "Noto Sans Regular", 11.5, ink.strong) {

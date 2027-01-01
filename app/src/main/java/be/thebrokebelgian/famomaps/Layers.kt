@@ -4,7 +4,7 @@ enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"),
 enum class Rail(val label: String) { TRACKS("Infrastructuur"), TRAINS("Rijdende treinen") }
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus") }
 /** Zaken en plekken uit OpenStreetMap, volgens hun soort in de kaarttegels. */
-enum class Spot(val label: String, val color: Int, val glyph: Glyph, vararg kinds: String) {
+enum class Venue(val label: String, val color: Int, val glyph: Glyph, vararg kinds: String) {
     FOOD("Eten en drinken", 0xD9363E, Glyph.FOOD, "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream"),
     SHOPS("Winkels", 0xC96A00, Glyph.SHOP, "shop", "clothing_store", "grocery", "bakery", "butcher", "alcohol_shop", "bicycle", "music", "car"),
     FIRMS("Bedrijven", 0x52606D, Glyph.FIRM, "office", "bank", "atm", "post", "pharmacy", "dentist", "doctors", "hospital", "hairdresser", "laundry", "veterinary", "fuel"),
@@ -31,7 +31,7 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 data class Look(
     val dark: Boolean, val base: BaseMap, val rail: Boolean = false, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
     val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet(),
-    val spots: Set<Spot> = emptySet()
+    val spots: Set<Venue> = emptySet()
 ) {
     fun sameStyle(other: Look?) = other != null && other.dark == dark && other.base == base
 }
