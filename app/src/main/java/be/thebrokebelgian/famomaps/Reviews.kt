@@ -62,6 +62,8 @@ private class ReviewPage(context: Context, url: String, private var tab: GoogleT
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun make(context: Context, ready: () -> Unit, fail: () -> Unit) = WebView(context).apply {
+        // Onzichtbaar tot er iets staat: een leeg venster is op sommige toestellen zwart.
+        alpha = 0f
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
@@ -69,7 +71,7 @@ private class ReviewPage(context: Context, url: String, private var tab: GoogleT
         // Bureaubladweergave: de mobiele pagina schakelt meteen door naar de app van Google.
         settings.userAgentString = WebSettings.getDefaultUserAgent(context).replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)").replace("Version/4.0 ", "").replace(" Mobile", "")
         webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) { ready(); view.evaluateJavascript("if(!window.famoStart){window.famoStart=1;${go(tab)}}", null) }
+            override fun onPageFinished(view: WebView, url: String) { view.alpha = 1f; ready(); view.evaluateJavascript("if(!window.famoStart){window.famoStart=1;${go(tab)}}", null) }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) fail() }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { close(); fail(); return true }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

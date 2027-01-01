@@ -73,6 +73,8 @@ fun size(bytes: Long): String = if (bytes < 1_000_000) "minder dan 1 MB" else if
 fun FamoApp(ui: Ui) {
     val dark = isDark
     val overlay = remember { Overlay() }
+    val app = LocalContext.current
+    LaunchedEffect(Unit) { Crash.take(app)?.let { text -> overlay.show { CrashModal(text, overlay::close) } } }
     val content = rememberLayerBackdrop()
     val scene = rememberLayerBackdrop()
     var searching by remember { mutableStateOf(false) }
@@ -125,6 +127,18 @@ fun FamoApp(ui: Ui) {
         BackHandler(ui.tab == Tab.MAP && ui.plan != null) { ui.closePlan() }
         BackHandler(searching) { focus.clearFocus(); searching = false; ui.field = null }
         BackHandler(overlay.content != null) { overlay.close() }
+    }
+}
+
+/** Toont waarom de app de vorige keer stopte, om te kopiëren en door te geven. */
+@Composable
+private fun CrashModal(text: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    LiquidModal("De app is gestopt", onClose, "Kopiëren", {
+        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Famo Maps", text)); onClose()
+    }, dismiss = "Sluiten") {
+        Text("Dit ging er mis. Kopieer het en stuur het door, dan kan het hersteld worden.")
+        Text(text.lines().take(14).joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

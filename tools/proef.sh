@@ -27,15 +27,17 @@ for _ in $(seq 40); do adb shell ping -c1 -W2 tiles.openfreemap.org >/dev/null 2
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 40; adb shell am force-stop $P
 adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < tools/proef.xml
 adb logcat -G 16M; adb logcat -c
-adb shell am start -W -n $P/.MainActivity | tail -3
-sleep 40; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
-foto start
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
 tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
-V=$(adb shell pidof $P)
-for n in 1 2 3; do tik 162 484; sleep 5; [ "$(adb shell pidof $P)" = "$V" ] || { echo "gecrasht na tik $n"; break; }; adb logcat -d | grep "WebViewFactory($V)\|WebViewFactory( $V)\|$V .*WebViewFactory" && break; sleep 5; done
-foto tik; sleep 20; foto later
-echo "na tik: $(adb shell pidof $P)"
+# begin <naam> <prefs-bestand>: start opnieuw met andere instellingen
+begin() { adb shell am force-stop $P; adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < "$1"; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 22; V=$(adb shell pidof $P); }
+leeft() { [ "$(adb shell pidof $P)" = "$V" ] && echo "STAP $1: in orde" || echo "STAP $1: GECRASHT"; }
+sed 's/<map>/<map><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/zonder.xml
+begin /tmp/zonder.xml; tik 162 484; sleep 9; foto osm; leeft "gegevens uit OSM"
+begin /tmp/zonder.xml; tik 282 310; sleep 9; foto osm2; leeft "tweede zaak"
+begin tools/proef.xml; tik 162 484; sleep 25; tik 745 447; tik 305 447; sleep 6; foto reviews; leeft "reviews"
+tik 310 331; sleep 4; foto groot; leeft "groter"
+begin tools/proef.xml; tik 390 148; sleep 5; foto lagen; leeft "lagen"
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
 echo "== app"; adb logcat -d -v brief | grep -E "E/AndroidRuntime|famomaps|WebView|chromium" | grep -v "AppsFilter\|Cronet\|Verification\|ApkAssets\|PackageConfig" | tail -60
