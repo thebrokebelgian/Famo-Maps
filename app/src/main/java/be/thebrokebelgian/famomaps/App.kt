@@ -78,7 +78,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.nodes || ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode, nodes) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }, nodes) }
+    LaunchedEffect(dark, ui.base, ui.rail, ui.railMode, nodes, ui.paths) { ui.control.show(dark, ui.base, ui.railMode.takeIf { ui.rail }, nodes, ui.paths) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
 
@@ -302,6 +302,8 @@ private fun LayersModal(ui: Ui, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BaseMap.entries.forEach { b -> BaseTile(b, ui.base == b, Modifier.weight(1f)) { ui.choose(b) } }
         }
+        HorizontalDivider(color = line)
+        ToggleRow("Fietspaden", ui.paths, "De paarse lijnen", framed = false, onChange = ui::showPaths)
         HorizontalDivider(color = line)
         ToggleRow("Fietsknooppunten", ui.nodes, "Ingezoomd zie je ook de nummers", framed = false, onChange = ui::showNodes)
         HorizontalDivider(color = line)

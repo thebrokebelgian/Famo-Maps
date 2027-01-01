@@ -121,4 +121,10 @@ class FamoTest {
         try { Net.patient(listOf(1, 1)) { n++; throw RouteError("geen weg") }; fail() } catch (_: RouteError) { }
         assertEquals("een duidelijk antwoord herhalen we niet", 1, n)
     }
+
+    @Test fun fietspadenUitTeZetten() {
+        fun shown(paths: Boolean) = org.json.JSONObject(MapStyle.json(false, BaseMap.PLAIN, null, false, paths)).getJSONArray("layers").let { a -> (0 until a.length()).map(a::getJSONObject).single { it.getString("id") == MapStyle.CYCLE_PATHS } }
+            .getJSONObject("layout").optString("visibility", "visible")
+        assertEquals("visible", shown(true)); assertEquals("none", shown(false))
+    }
 }

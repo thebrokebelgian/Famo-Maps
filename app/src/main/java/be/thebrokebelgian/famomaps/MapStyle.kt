@@ -34,6 +34,7 @@ object MapStyle {
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
     private const val RAIL = "spoor"
+    const val CYCLE_PATHS = "fietspad"
     const val NODE_PREFIX = "knoop"
     /** De nummers van de fietsknooppunten; hierop kan je tikken. */
     const val NODES = "knoop-nummer"
@@ -54,7 +55,7 @@ object MapStyle {
 
     private fun url(id: String, ext: String = "") = "https://${Tiles.HOST}/$id/{z}/{x}/{y}$ext"
 
-    fun json(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean = false): String {
+    fun json(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean = false, paths: Boolean = true): String {
         val satellite = base == BaseMap.SATELLITE
         val ink = if (dark || satellite) night else day
         val layers = ArrayList<JSONObject>()
@@ -67,6 +68,7 @@ object MapStyle {
         }
         RailMode.entries.forEach { rail(layers, it, dark || satellite, it == rail) }
         labels(layers, ink, base == BaseMap.TOPO)
+        if (!paths) layers.first { it.getString("id") == CYCLE_PATHS }.getJSONObject("layout").put("visibility", "none")
         // Stations boven straten en plekken, maar onder dorpen en steden: die moeten altijd leesbaar blijven.
         val towns = layers.filter { it.getString("id") in listOf("plaats-klein", "plaats-groot", "land") }
         layers.removeAll(towns)
@@ -168,7 +170,7 @@ object MapStyle {
                 paint("line-color" to if (satellite) "#FFFFFF" else r.color, "line-width" to zoom(1.4, *width), "line-opacity" to see)
             }
         }
-        out += layer("fietspad", "line", Layer.BASE.id, "transportation", cycle, 12.0) {
+        out += layer(CYCLE_PATHS, "line", Layer.BASE.id, "transportation", cycle, 12.0) {
             layout("line-cap" to "round", "line-join" to "round")
             paint("line-color" to ink.cycle, "line-width" to zoom(1.3, 12 to .7, 14 to 1.4, 18 to 5.0))
         }

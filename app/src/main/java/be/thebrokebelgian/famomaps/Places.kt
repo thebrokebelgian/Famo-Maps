@@ -121,6 +121,9 @@ class Store(context: Context) {
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()
 
+    var paths: Boolean
+        get() = prefs.getBoolean("fietspaden", true)
+        set(v) = prefs.edit().putBoolean("fietspaden", v).apply()
     var nodes: Boolean
         get() = prefs.getBoolean("knooppunten", false)
         set(v) = prefs.edit().putBoolean("knooppunten", v).apply()

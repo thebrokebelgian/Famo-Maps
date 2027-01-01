@@ -58,7 +58,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     /** Vinger vasthouden tijdens het plannen kiest de bestemming. */
     var onHold: ((Place?) -> Unit)? = null
     private var map: MapLibreMap? = null
-    private data class Look(val dark: Boolean, val base: BaseMap, val rail: RailMode?, val nodes: Boolean)
+    private data class Look(val dark: Boolean, val base: BaseMap, val rail: RailMode?, val nodes: Boolean, val paths: Boolean)
     private var shown: Look? = null
     private var marked: Point? = null
     private var located = false
@@ -79,14 +79,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         m.addOnMapClickListener { tap(it); true }
         m.addOnMapLongClickListener { (onHold ?: onTap)(Place("Gekozen plek", coordinates(it), it.point())); true }
         zoom = start.zoom
-        shown?.let { val s = it; shown = null; show(s.dark, s.base, s.rail, s.nodes) }
+        shown?.let { val s = it; shown = null; show(s.dark, s.base, s.rail, s.nodes, s.paths) }
     }
     fun detach() { map = null; located = false }
 
     /** Past de kaart aan. Enkel de spoorlaag wisselen hoeft de stijl niet te herladen. */
-    fun show(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean) {
+    fun show(dark: Boolean, base: BaseMap, rail: RailMode?, nodes: Boolean, paths: Boolean) {
         val before = shown
-        shown = Look(dark, base, rail, nodes)
+        shown = Look(dark, base, rail, nodes, paths)
         val m = map ?: return
         val style = m.style
         if (before != null && before.dark == dark && before.base == base && style != null && style.isFullyLoaded) {
@@ -94,9 +94,10 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
                 it.setProperties(PropertyFactory.visibility(if (MapStyle.railVisible(it.id, rail)) Property.VISIBLE else Property.NONE))
             }
             style.layers.filter { it.id.startsWith("${MapStyle.NODE_PREFIX}-") }.forEach { it.setProperties(PropertyFactory.visibility(if (nodes) Property.VISIBLE else Property.NONE)) }
+            style.getLayer(MapStyle.CYCLE_PATHS)?.setProperties(PropertyFactory.visibility(if (paths) Property.VISIBLE else Property.NONE))
             return
         }
-        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail, nodes)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
+        m.setStyle(Style.Builder().fromJson(MapStyle.json(dark, base, rail, nodes, paths)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!)) { s ->
             if (base == BaseMap.TOPO) contours(s, dark)
             routes(s)
             trains(s)

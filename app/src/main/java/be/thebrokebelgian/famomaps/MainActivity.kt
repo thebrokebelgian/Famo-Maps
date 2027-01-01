@@ -142,6 +142,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     // Fietsknooppunten
     var nodes by mutableStateOf(store.nodes); private set
     fun showNodes(on: Boolean) { nodes = on; store.nodes = on }
+    var paths by mutableStateOf(store.paths); private set
+    fun showPaths(on: Boolean) { paths = on; store.paths = on }
 
     /** Een tik op een knooppunt: het eerste begint een eigen route, elk volgende verlengt ze langs het netwerk. */
     private fun pickNode(number: String, at: Point) {
