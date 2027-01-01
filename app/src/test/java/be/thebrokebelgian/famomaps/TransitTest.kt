@@ -29,6 +29,18 @@ class TransitTest {
         assertTrue("perron niet dubbel", d.none { it.halt.track != null && it.halt.name.endsWith("perron ${it.halt.track}") })
     }
 
+    @Test fun enkelDeHalteZelf() {
+        // Melkmarkt: enkel lijn 11. Tram 4 en 7 stoppen om de hoek, aan andere haltes.
+        fun at(stop: String, line: String, lat: Double) = """{"mode":"TRAM","displayName":"$line","headsign":"x","place":{"name":"$stop","lat":$lat,"lon":4.402,"departure":"2027-01-01T15:20:00Z"}}"""
+        val all = Transit.departures("""{"stopTimes":[${at("Antwerpen Melkmarkt", "11", 51.2200)},${at("Antwerpen Groenplaats perron 2", "4", 51.2190)},${at("Antwerpen Meirbrug", "7", 51.2185)}]}""")
+        val here = Point(51.2200, 4.402)
+        assertEquals(listOf("11"), Transit.only(all, "Melkmarkt", here).map { it.line })
+        assertEquals("naam niet gekend: de dichtste halte", listOf("11"), Transit.only(all, "Iets Anders", here).map { it.line })
+        assertEquals(emptyList<Departure>(), Transit.only(emptyList(), "Melkmarkt", here))
+        for ((a, b) in listOf("Gent Korenmarkt perron 3" to "Korenmarkt", "Gent Sint-Pietersstation perron 7" to "Gent-Sint-Pieters-Station", "Brugge St.-Jan" to "Sint-Jan", "Liège Théâtre" to "Theatre")) assertTrue("$a = $b", Transit.sameStop(a, b))
+        for ((a, b) in listOf("Antwerpen Melkmarkt" to "Markt", "Antwerpen Groenplaats" to "Melkmarkt", "Antwerpen Melkmarkt" to "Antwerpen Meirbrug")) assertFalse("$a niet $b", Transit.sameStop(a, b))
+    }
+
     private fun leg(mode: String, from: String, to: String, planned: String = from, extra: String = "") = """{"mode":"$mode","startTime":"$from","endTime":"$to","realTime":true,"legGeometry":{"points":"","precision":6},"distance":500,
         "from":{"name":"A","lat":51,"lon":3,"departure":"$from","scheduledDeparture":"$planned","track":"4","scheduledTrack":"3"},"to":{"name":"B","lat":51.1,"lon":3.1,"arrival":"$to"}$extra}"""
     private fun trip(vararg legs: String) = Transit.journey(JSONObject("""{"id":"x","startTime":"2027-01-01T08:00:00Z","endTime":"2027-01-01T10:00:00Z","transfers":1,"legs":[${legs.joinToString()}]}"""))

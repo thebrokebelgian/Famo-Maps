@@ -31,32 +31,46 @@ class Guide(val route: Route) {
         // Drie metingen én vier seconden naast de route: één gps-sprong mag geen nieuwe route uitlokken.
         val lost = joined && !arrived && strays >= 3 && time - strayedAt >= 4000
         val p = progress(offset, near)
+        val node = if (near && !arrived && !p.arrived) node(speed) else null
         val say = when {
             arrived -> null
             p.arrived -> { arrived = true; "Je bent er." }
             !near -> if (!joined && spoken.add("start")) "Ga naar de route." else null
             else -> speech(p, speed)
         }
-        return Step(p, listOfNotNull(say, if (near && !arrived) node() else null).joinToString(" ").ifEmpty { null }, lost)
+        return Step(p, listOfNotNull(node, say).joinToString(" ").ifEmpty { null }, lost)
     }
 
-    /** Meldt een knooppunt vlak voor je er bent, met het nummer dat je daarna volgt. */
-    private fun node(): String? {
-        val i = route.nodes.indexOfLast { it.at - NODE <= along }
-        if (i < 0 || i <= announced) return null
+    /** Het laatste knooppunt waar je op [ahead] meter of minder van bent. Liggen er twee dicht bij elkaar, dan tellen ze toch elk apart. */
+    private fun reached(ahead: Double) = route.nodes.withIndex().indexOfLast { (i, n) -> n.at - (if (i == 0) ahead else minOf(ahead, (n.at - route.nodes[i - 1].at) / 2)) <= along }
+
+    /** Vlak voor een knooppunt: naar welk je daarna rijdt. */
+    private fun node(speed: Float): String? {
+        val i = reached(max(NODE, speed.coerceIn(0f, 14f) * 10.0))
+        if (i <= announced) return null
         // Wie er midden in de route bij komt, hoort niet eerst alle vorige knooppunten.
         val fresh = along - route.nodes[i].at < 60
         announced = i
         if (!fresh) return null
         val next = route.nodes.getOrNull(i + 1)
-        // Op het bord staat 03, maar je zegt drie.
-        fun say(n: NodeMark) = n.number.trimStart('0').ifEmpty { "0" }
-        return "Knooppunt ${say(route.nodes[i])}. " + if (next != null) "Volg ${say(next)}." else "Dat is je laatste knooppunt."
+        return if (next != null) "Rij verder naar knooppunt ${aloud(next)}." else if (route.length - route.nodes[i].at < END) null else "Dit is je laatste knooppunt."
     }
     private var announced = -1
+    /** Op het bord staat 03, maar je zegt drie. */
+    private fun aloud(n: NodeMark) = n.number.trimStart('0').ifEmpty { "0" }
+
+    /**
+     * Van het eerste tot het laatste knooppunt volg je de bordjes, dus daar zwijgt de stem over afslagen. De afslag op het eerste
+     * knooppunt hoort daar al bij, die op het laatste hoort bij de weg naar je bestemming.
+     */
+    private fun silent(t: Turn): Boolean {
+        val first = route.nodes.firstOrNull() ?: return false
+        if (t.side == Side.ARRIVE && route.length - route.nodes.last().at < END) return true
+        return t.at > first.at - CROSSING && (announced < route.nodes.lastIndex || t.at < route.nodes.last().at - CROSSING)
+    }
 
     /** Neemt een positie over zonder iets te zeggen: voor dezelfde route die intussen straatnamen kreeg. */
-    fun quiet(at: Point) { along = locate(at).first; joined = true; spoken += "na ${progress(0.0, true).next.index}"; announced = route.nodes.indexOfLast { it.at - NODE <= along } }
+    fun quiet(at: Point) { along = locate(at).first; joined = true; spoken += "na ${progress(0.0, true).next.index}"; announced = reached(NODE) }
 
     private fun progress(offset: Double, near: Boolean): Progress {
         val i = route.turns.indexOfFirst { it.at > along + PASSED || it.side == Side.ARRIVE }
@@ -74,11 +88,12 @@ class Guide(val route: Route) {
         val late = if (foot) 15.0 else max(30.0, v * 6.0)
         val t = p.next
         val id = "${t.index}"
+        if (silent(t)) return toFirst(p, foot)
         if (t.side == Side.ARRIVE) return when {
             p.toNext <= early * 1.5 && spoken.add("$id vroeg") -> "Over ${metres(p.toNext)} ben je er."
             else -> first(p)
         }
-        val then = p.after?.takeIf { it.side != Side.ARRIVE && it.at - t.at < if (foot) 25 else 60 }?.let { ", en dan ${bare(it)}" }.orEmpty()
+        val then = p.after?.takeIf { it.side != Side.ARRIVE && !silent(it) && it.at - t.at < if (foot) 25 else 60 }?.let { ", en dan ${bare(it)}" }.orEmpty()
         return when {
             p.toNext <= late && spoken.add("$id nu") -> { spoken += "$id vroeg"; t.text() + then + "." }
             // Zo dicht bij de afslag dat de aankondiging zelf zo meteen komt: dan geen dubbele boodschap.
@@ -92,6 +107,13 @@ class Guide(val route: Route) {
         if (!spoken.add("na ${p.next.index}")) return null
         val long = if (route.flavour.travel == Travel.FOOT) 250 else 600
         return if (p.toNext > long) "Volg de weg ${metres(p.toNext)}." else null
+    }
+    /** Geen afslag meer voor het eerste knooppunt: hoe ver het nog is, als dat lang genoeg is om te weten. */
+    private fun toFirst(p: Progress, foot: Boolean): String? {
+        val node = route.nodes.first()
+        val left = node.at - p.along
+        if (announced >= 0 || left <= 0 || !spoken.add("eerste")) return null
+        return if (left > if (foot) 100 else 200) "Volg de weg ${metres(left)} tot knooppunt ${aloud(node)}." else null
     }
     private fun bare(t: Turn) = t.copy(street = null).text().replaceFirstChar { it.lowercase() }
 
@@ -134,7 +156,12 @@ class Guide(val route: Route) {
         private const val PASSED = 4.0
         private const val ARRIVAL = 20.0
         private const val JUMP = .03
-        private const val NODE = 35.0
+        /** Zo ver voor een knooppunt hoor je het volgende, of tien seconden als je snel rijdt. */
+        private const val NODE = 50.0
+        /** Een afslag die zo dicht bij een knooppunt ligt, is de afslag op het knooppunt zelf. */
+        private const val CROSSING = 15.0
+        /** Ligt het laatste knooppunt zo dicht bij het einde, dan is "Je bent er." genoeg. */
+        private const val END = 60.0
 
         /** Afstand zoals je ze zegt: "40 meter", "250 meter", "1,3 kilometer". */
         fun metres(m: Double): String = when {

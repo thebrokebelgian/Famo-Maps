@@ -135,6 +135,9 @@ class Store(context: Context) {
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()
+    var velo: Boolean
+        get() = prefs.getBoolean("velo", false)
+        set(v) = prefs.edit().putBoolean("velo", v).apply()
     var trains: Boolean
         get() = prefs.getBoolean("treinen", false)
         set(v) = prefs.edit().putBoolean("treinen", v).apply()

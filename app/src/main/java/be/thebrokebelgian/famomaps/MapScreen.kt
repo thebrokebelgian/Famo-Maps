@@ -93,6 +93,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             // Wat intussen geschakeld werd, en de hoogtelijnen die niet in de stijl zelf zitten.
             visibility(s, shown ?: look)
             routes(s)
+            velo(s)
             trains(s)
             pin(s)
             if (guiding) guiding = false else if (located) locate(s)
@@ -192,16 +193,17 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
             near?.text("id")?.let { pick(it); return }
         }
-        val layers = MapStyle.TAPPABLE.filter { m.style?.getLayer(it) != null }.toTypedArray()
+        val layers = (MapStyle.TAPPABLE + VELO).filter { m.style?.getLayer(it) != null }.toTypedArray()
         val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
             val p = it.geometry() as org.maplibre.geojson.Point
             val s = m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
-            PointF(s.x - c.x, s.y - c.y).length()
+            // Een Velo-station gaat voor op de winkel ernaast: die laag zet je enkel daarvoor aan.
+            PointF(s.x - c.x, s.y - c.y).length() - if (it.text("stand") != null) 2 * r else 0f
         }
         onTap(hit?.let {
             val p = it.geometry() as org.maplibre.geojson.Point
-            Place(it.title()!!, listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code"), it.text("lijnen")?.let(::served)).joinToString(", "), Point(p.latitude(), p.longitude()))
+            Place(it.title()!!, it.text("stand") ?: listOfNotNull(Kinds.label(it.text("soort"), it.text("subclass"), it.text("class")), it.text("code"), it.text("lijnen")?.let(::served)).joinToString(", "), Point(p.latitude(), p.longitude()))
         })
     }
     private fun Feature.text(key: String): String? = if (hasNonNullValueForProperty(key)) getStringProperty(key) else null
@@ -210,6 +212,59 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
 
     /** Gezet zolang je een knooppuntenroute kan samenstellen. */
     var onNode: ((String, Point) -> Unit)? = null
+
+    // Velo Antwerpen
+    private var docks = emptyList<VeloDock>()
+    fun velo(all: List<VeloDock>) {
+        if (all.isEmpty() && docks.isEmpty()) return
+        docks = all
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::velo)
+    }
+
+    private fun velo(style: Style) {
+        // Van ver een gekleurde stip, dichterbij een ring die zo vol is als het station, met het aantal fietsen erin.
+        docks.map { Triple(ring(it), it.level, it.eighths) }.distinct().forEach { (id, level, eighths) -> if (style.getImage(id) == null) style.addImage(id, drawDock(level, eighths)) }
+        val all = FeatureCollection.fromFeatures(docks.map { d ->
+            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(d.place.at.lon, d.place.at.lat)).apply {
+                addStringProperty("naam", d.place.name); addStringProperty("stand", d.detail()); addStringProperty("ring", ring(d)); addStringProperty("stip", "$VELO-${d.level.name}"); addStringProperty("aantal", d.bikes?.toString() ?: "")
+            }
+        })
+        val source = style.getSourceAs<GeoJsonSource>(VELO)
+        if (source != null) { source.setGeoJson(all); return }
+        if (docks.isEmpty()) return
+        style.addSource(GeoJsonSource(VELO, all))
+        VeloLevel.entries.forEach { style.addImage("$VELO-${it.name}", drawDock(it, null)) }
+        val layer = SymbolLayer(VELO, VELO).withProperties(
+            PropertyFactory.iconImage(Expression.step(Expression.zoom(), Expression.get("stip"), Expression.stop(13, Expression.get("ring")))),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(9, .4f), Expression.stop(12.9f, .8f), Expression.stop(13, .8f), Expression.stop(15, 1f))),
+            PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(13, Expression.get("aantal")))), PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+            PropertyFactory.textSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(13, 9.5f), Expression.stop(15, 12f))),
+            PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true), PropertyFactory.textColor(MapStyle.textColor(night)))
+        val under = listOf(TRAIN, PIN).firstOrNull { style.getLayer(it) != null }
+        if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
+    }
+    private fun ring(d: VeloDock) = "$VELO-${d.level.name}-${d.eighths}"
+    /** Ring met [eighths] achtsten gevuld, of een volle stip als dat null is. */
+    private fun drawDock(level: VeloLevel, eighths: Int?): android.graphics.Bitmap {
+        val d = context.resources.displayMetrics.density
+        val color = 0xFF000000.toInt() or level.color
+        val size = Math.round((if (eighths == null) 16 else 32) * d)
+        return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { image ->
+            val c = android.graphics.Canvas(image).apply { scale(d, d) }
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            if (eighths == null) {
+                paint.color = 0xFFFFFFFF.toInt(); c.drawCircle(8f, 8f, 8f, paint)
+                paint.color = color; c.drawCircle(8f, 8f, 6.2f, paint)
+                return@also
+            }
+            paint.color = 0xFFFFFFFF.toInt(); c.drawCircle(16f, 16f, 16f, paint)
+            if (night) { paint.color = 0xFF1B2024.toInt(); c.drawCircle(16f, 16f, 14.8f, paint) }
+            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = 4f
+            paint.color = (if (eighths == 0) 0xFF000000.toInt() else 0x47000000) or level.color; c.drawCircle(16f, 16f, 12.4f, paint)
+            paint.color = color; if (eighths > 0) c.drawArc(3.6f, 3.6f, 28.4f, 28.4f, -90f, eighths * 45f, false, paint)
+        }
+    }
 
     // Treinen
     /** Gezet zolang een tik op een trein iets mag doen. */
@@ -456,8 +511,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val PIN = "gekozen"
         private const val ROUTE = "route"
         private const val TRAIN = "rijdend"
+        private const val VELO = "velo"
         /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
-        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam")
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO)
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

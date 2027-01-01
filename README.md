@@ -2,12 +2,13 @@
 
 Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, het groen van Organic Maps en de kaartkleuren van MapTilers open stijl OSM Bright.
 
-## Wat er nu in zit (0.6)
+## Wat er nu in zit (0.7)
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëfschaduw en hoogtelijnen, elk apart te kiezen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
-- **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem zegt welk nummer je volgt. Werkt offline.
+- **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem brengt je met gewone aanwijzingen naar het eerste knooppunt en zegt daarna enkel nog, vlak voor elk knooppunt, naar welk je verder rijdt. Werkt offline.
 - **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden), openbaar vervoer (trein, tram, bus) en spoor. Elk onderdeel is apart aan te klikken.
 - **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland en Luxemburg. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
+- **Velo Antwerpen**: alle stations met het aantal fietsen en hoe vol ze zijn, elke minuut ververst. Tik op een station voor de vrije plaatsen. Heeft internet nodig.
 - **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
 - **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
@@ -28,6 +29,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Live.kt` leest de live bestanden (GTFS-Realtime) van De Lijn, TEC, Nederlandse vervoerders, SNCF en Rijsel. `Direct.kt` legt ze over de tijden van Transitous, dat als back-up dient. De Lijn en TEC mogen zonder sleutel een honderdtal keer per dag bevraagd worden; de app telt mee. MIVB, DB, Parijs en Luxemburg geven hun gegevens enkel met een persoonlijke sleutel; daar blijft Transitous de bron.
 - `Perrons.kt` haalt sporen en live vertraging van NMBS-treinen bij iRail, want Transitous mist de meeste.
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
+- `VeloFeed.kt` leest de open gegevens (GBFS) van Velo Antwerpen, `Velo.kt` ververst ze zolang de stad in beeld is.
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
 - `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap, `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.

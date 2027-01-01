@@ -75,9 +75,10 @@ class Transit {
     /** Dezelfde reis met de laatste vertragingen. */
     suspend fun refresh(j: Journey): Journey = journey(JSONObject(get("$ROOT/refresh-itinerary".toHttpUrl().newBuilder().addQueryParameter("itineraryId", j.id).addQueryParameter("language", "nl").build())))
 
-    suspend fun departures(at: Point, time: Instant? = null): List<Departure> = departures(get("$ROOT/stoptimes".toHttpUrl().newBuilder()
-        .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", "30").addQueryParameter("language", "nl")
-        .apply { if (time != null) addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()) }.build()))
+    /** Met [stop] enkel wat aan die halte zelf vertrekt. Zonder alles in de buurt, zoals de trams en bussen voor een station. */
+    suspend fun departures(at: Point, time: Instant? = null, stop: String? = null): List<Departure> = departures(get("$ROOT/stoptimes".toHttpUrl().newBuilder()
+        .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", if (stop == null) "30" else "100").addQueryParameter("language", "nl")
+        .apply { if (time != null) addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()) }.build())).let { all -> if (stop == null) all else only(all, stop, at).take(30) }
 
     private suspend fun get(url: HttpUrl): String = try { Net.patient(listOf(800, 2500)) { fetch(url) } } catch (e: RouteError) { throw e } catch (e: IOException) {
         throw RouteError(if (Net.offline(e)) "Voor openbaar vervoer heb je internet nodig." else "De reisplanner antwoordt niet. Probeer het straks opnieuw.")
@@ -153,6 +154,21 @@ class Transit {
             val ride = Ride.of(o.getString("mode"))
             Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
         }.filter { it.halt.time != null }.sortedBy { it.halt.time }
+
+        /** Vertrekken aan halte [stop]. Kennen we de naam niet, dan aan de halte die het dichtst bij [at] ligt. */
+        fun only(all: List<Departure>, stop: String, at: Point): List<Departure> = all.filter { sameStop(it.halt.name, stop) }.ifEmpty {
+            val near = all.minByOrNull { Geo.metres(it.halt.at, at) } ?: return emptyList()
+            all.filter { sameStop(it.halt.name, near.halt.name) }
+        }
+        /** Op de kaart heet een halte "Melkmarkt", bij De Lijn "Antwerpen Melkmarkt". De ene naam moet dus helemaal in de andere zitten. */
+        fun sameStop(a: String, b: String): Boolean {
+            fun words(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("\\s+perron \\w+$"), "").replace(Regex("\\bst\\b\\.?"), "sint").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+            val x = words(a); val y = words(b)
+            if (x.isEmpty() || y.isEmpty()) return false
+            // "Sint-Pieters-Station" en "Sint-Pietersstation" zijn dezelfde.
+            val p = x.joinToString(""); val q = y.joinToString("")
+            return x.containsAll(y) || y.containsAll(x) || minOf(p.length, q.length) >= 8 && (p.endsWith(q) || q.endsWith(p))
+        }
 
         /** Gecodeerde lijn, zoals Google ze bedacht: telkens het verschil met het vorige punt. */
         fun decode(s: String, precision: Int): List<Point> {

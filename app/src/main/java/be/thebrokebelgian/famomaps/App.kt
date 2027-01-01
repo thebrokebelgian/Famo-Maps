@@ -85,6 +85,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
+    if (ui.velo.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.velo.tick(); delay(2000) } }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
         Box(Modifier.fillMaxSize()) {
@@ -334,6 +335,8 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, leading = { LayerIcon(Glyph.TRAIN, accent) }, onChange = ui.tracker::show)
         if (ui.tracker.on) TrainLegend()
+        ToggleRow("Velo Antwerpen", ui.velo.on, "Fietsen en vrije plaatsen per station", framed = false, leading = { LayerIcon(Glyph.BIKE, Color(0xFF000000 or VeloLevel.EMPTY.color.toLong())) }, onChange = ui.velo::show)
+        if (ui.velo.on) VeloLegend()
     }
 }
 
@@ -515,6 +518,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("GoVolta", "Ingebouwde dienstregeling, voor als er geen internet is", GoVolta.PAGE),
             Triple("OpenOV en ilévia, SNCF via transport.data.gouv.fr", "Live vertraging in Nederland en Frankrijk (SNCF: ODbL)", "https://transport.data.gouv.fr/datasets/horaires-sncf"),
             Triple("Belgian Mobility", "Live vertraging van De Lijn en TEC", "https://data.belgianmobility.io"),
+            Triple("Velo Antwerpen", "Live aantal fietsen en vrije plaatsen, CC BY 4.0", "https://www.velo-antwerpen.be/nl"),
             Triple("iRail", "Sporen en live vertraging van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),
             Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),

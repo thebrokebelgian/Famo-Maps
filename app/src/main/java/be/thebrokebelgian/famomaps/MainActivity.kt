@@ -75,6 +75,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
     val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, direct, ::say) }
+    val velo by lazy { Velo(viewModelScope, control, store, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set
@@ -240,7 +241,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
         }
     }
-    suspend fun departures(p: Place): List<Departure> = direct.fill(transit.departures(p.at))
+    suspend fun departures(p: Place): List<Departure> = direct.fill(transit.departures(p.at, stop = p.name.takeIf { !p.detail.startsWith("Station") }))
 
     private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
 
