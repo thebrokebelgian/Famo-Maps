@@ -98,7 +98,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
                     Text(s.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
                         textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
                     val exit = if (i == 0) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                         Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" }).joinToString(", "))
                         if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
                     }
