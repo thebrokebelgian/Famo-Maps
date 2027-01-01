@@ -7,6 +7,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrainTest {
+    @Test fun treinVanGisteren() {
+        // S32 Puurs-Essen vertrekt om 23.06 en rijdt door na middernacht.
+        val start = Instant.parse("2027-01-01T22:06:00Z")
+        assertFalse(Perrons.overnight(start, Instant.parse("2027-01-01T22:59:00Z"))); assertTrue(Perrons.overnight(start, Instant.parse("2027-01-01T23:12:00Z")))
+        val b = Perrons.read("""{"arrivals":{"arrival":[{"time":"1798845300","delay":"120","canceled":"0","vehicle":"BE.NMBS.S3218689","vehicleinfo":{"shortname":"S32 18689","number":"18689","type":"S32"},"platform":"1","platforminfo":{"name":"1","normal":"1"}}]}}""")
+        assertEquals("1", b.exact("18689", Instant.ofEpochSecond(1798845300))?.name); assertNull("de trein van morgen", b.exact("18689", Instant.ofEpochSecond(1798845300 + 86400)))
+    }
     private fun file(n: String) = TrainTest::class.java.getResource("/$n")!!.readText()
     private val volta get() = GoVolta(File("src/main/assets/govolta.json").readText())
     private fun at(s: String) = Instant.parse(s)

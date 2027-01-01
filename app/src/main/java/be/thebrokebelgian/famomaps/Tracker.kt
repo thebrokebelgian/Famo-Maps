@@ -170,7 +170,8 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         if (t.stops.none { it.track == null }) return t
         val old = sporen[t.id]
         if (old != null && System.currentTimeMillis() - old.at < 900_000) return known(t, old)
-        val fresh = Found(System.currentTimeMillis(), feed.tracks(t, Instant.now()))
+        val own = perrons.overnight(t, Instant.now())
+        val fresh = Found(System.currentTimeMillis(), own + feed.tracks(known(t, Found(0, own)), Instant.now()))
         android.util.Log.i("FamoSpoor", "${t.line}: ${t.stops.count { it.track == null }} haltes zonder spoor, ${fresh.tracks.size} gevonden")
         if (sporen.size > 50) sporen.clear()
         sporen[t.id] = fresh

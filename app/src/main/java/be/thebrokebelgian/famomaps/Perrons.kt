@@ -95,7 +95,28 @@ class Perrons {
         if (t.number == null || t.stops.none { it.station != null }) return null
         val url = "https://api.irail.be/v1/vehicle".toHttpUrl().newBuilder().addQueryParameter("id", "BE.NMBS.${t.line.substringBefore(' ')}${t.number}")
             .addQueryParameter("date", t.start.atZone(brussels).format(DateTimeFormatter.ofPattern("ddMMyy"))).addQueryParameter("lang", "nl").addQueryParameter("format", "json").build()
-        return try { ride(t, one.withLock { get(url) } ?: return null) } catch (_: IOException) { null } catch (_: JSONException) { null }
+        val found = try { ride(t, one.withLock { get(url) } ?: return null) } catch (_: IOException) { null } catch (_: JSONException) { null } ?: return null
+        if (!overnight(t.start, Instant.now())) return found
+        // Na middernacht staan spoor en vertraging niet meer in de rit van gisteren. Het bord van de volgende halte kent de vertraging nog.
+        val next = t.stops.indexOfFirst { s -> (s.plannedDeparture ?: s.plannedArrival)?.let { it > Instant.now().minusSeconds(600) } == true && s.station != null }
+        val push = (arrival(t, next) ?: return found).delay.toLong()
+        return if (push <= 0) found else found.copy(found.stops.mapIndexed { i, s -> if (i < next) s else s.copy(arrival = s.plannedArrival?.plusSeconds(push), departure = s.plannedDeparture?.plusSeconds(push)) })
+    }
+    private suspend fun arrival(t: Train, i: Int): Perron? {
+        val s = t.stops.getOrNull(i) ?: return null
+        val time = s.plannedArrival ?: s.plannedDeparture ?: return null
+        return board(s.station ?: return null, slot(time), s.plannedArrival != null).exact(t.number ?: return null, time)
+    }
+
+    /** Sporen van een NMBS-trein die gisteren vertrok, uit het bord van elk station: in de rit zelf staan ze na middernacht niet meer. */
+    suspend fun overnight(t: Train, now: Instant): Map<Int, String> {
+        if (!overnight(t.start, now)) return emptyMap()
+        val out = HashMap<Int, String>()
+        for ((i, s) in t.stops.withIndex()) {
+            val time = s.plannedArrival ?: s.plannedDeparture ?: continue
+            if (s.track == null && s.station != null && time > now.minusSeconds(3600)) arrival(t, i)?.name?.takeIf { it != "?" }?.let { out[i] = it }
+        }
+        return out
     }
 
     private suspend fun get(url: HttpUrl): String? {
@@ -126,6 +147,9 @@ class Perrons {
                 .addQueryParameter("date", t.format(DateTimeFormatter.ofPattern("ddMMyy"))).addQueryParameter("time", t.format(DateTimeFormatter.ofPattern("HHmm")))
                 .addQueryParameter("arrdep", if (arriving) "arrival" else "departure").addQueryParameter("lang", "nl").addQueryParameter("format", "json").build()
         }
+
+        /** Vertrok de trein voor middernacht, en is het nu de dag erna? */
+        fun overnight(start: Instant, now: Instant) = start.atZone(brussels).toLocalDate() < now.atZone(brussels).toLocalDate()
 
         private val NONE = Board(emptyMap(), emptyMap())
 
