@@ -168,7 +168,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         refreshedAt = System.currentTimeMillis()
         refreshing = scope.launch {
             // Lukt het niet, dan rijdt de trein verder volgens de laatste tijden die we hebben.
-            try { val full = feed.trip(t.id).let { direct.ride(it) ?: known(it) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
+            try { val full = feed.trip(t.id).let { direct.ride(it) ?: direct.abroad(known(it)) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
         }
     }
 

@@ -22,7 +22,10 @@ data class Perron(val name: String, val changed: Boolean, /** Seconden. */ val d
 
 /** Spoor ("?" als het niet gekend is) en vertraging op treinnummer, en van IC's ook op geplande tijd in seconden. */
 class Board(val numbers: Map<String, Perron>, private val times: Map<Long, List<Perron>>, /** GoVolta-treinen, ook zonder gekend spoor. */ val goVolta: Map<String, Perron> = emptyMap(),
-            /** S-treinen heten op de kaart enkel naar hun lijn; samen met de geplande tijd is dat toch één trein. */ private val lines: Map<Pair<String, Long>, List<Perron>> = emptyMap()) {
+            /** S-treinen heten op de kaart enkel naar hun lijn; samen met de geplande tijd is dat toch één trein. */ private val lines: Map<Pair<String, Long>, List<Perron>> = emptyMap(),
+            /** Geplande tijd per treinnummer, in seconden. */ private val clock: Map<String, Long> = emptyMap()) {
+    /** Voor een trein uit andere gegevens dan die van de NMBS: hetzelfde nummer op dezelfde tijd, want een Duitse 313 en een Belgische 313 zijn niet dezelfde. */
+    fun exact(number: String, time: Instant): Perron? = numbers[number]?.takeIf { p -> clock[number]?.let { kotlin.math.abs(it - time.epochSecond) <= 240 } == true }
     fun onLine(line: String, time: Instant): Perron? = lines[line to time.epochSecond]?.singleOrNull()
 
     /**
@@ -53,10 +56,33 @@ class Perrons {
         return out
     }
 
+    private var places: List<Pair<String, Point>>? = null
+    private var placesAt = 0L
+    /** Het Belgische station op deze plek, voor treinen uit buitenlandse gegevens. Null buiten België. */
+    private suspend fun stationAt(p: Point): String? {
+        if (p.lat !in 49.4..51.55 || p.lon !in 2.5..6.45) return null
+        val all = one.withLock { places ?: if (System.currentTimeMillis() - placesAt < 120_000) null else { placesAt = System.currentTimeMillis(); try { get("https://api.irail.be/v1/stations?format=json&lang=nl".toHttpUrl())?.let(::stations)?.also { places = it } } catch (_: IOException) { null } catch (_: JSONException) { null } } }
+        return all?.map { it.first to Geo.metres(it.second, p) }?.filter { it.second < 600 }?.minByOrNull { it.second }?.first
+    }
+
+    /** Vult sporen in België aan voor een buitenlandse trein, zoals Eurostar of ICE. Enkel haltes waar de trein nog moet komen of net was: verder terug kent iRail niets meer. */
+    suspend fun abroad(t: Train, now: Instant = Instant.now()): Train {
+        val number = t.number ?: return t
+        var found = false
+        val stops = t.stops.map { s ->
+            val time = s.plannedDeparture ?: s.plannedArrival
+            if (s.station != null || s.track != null || time == null || time < now.minusSeconds(3600) || time > now.plusSeconds(12 * 3600)) return@map s
+            val p = stationAt(s.at)?.let { board(it, slot(time), s.plannedDeparture == null).exact(number, time) } ?: return@map s
+            found = true
+            s.copy(track = p.name.takeIf { it != "?" }, arrival = s.arrival?.let { a -> maxOf(a, (s.plannedArrival ?: a).plusSeconds(p.delay.toLong())) }, departure = s.departure?.let { d -> maxOf(d, (s.plannedDeparture ?: d).plusSeconds(p.delay.toLong())) })
+        }
+        return if (found) t.copy(stops, true) else t
+    }
+
     /** De halte met spoor en live tijd, of null als iRail de trein niet kent. */
     suspend fun fill(h: Halt, number: String, arriving: Boolean): Halt? {
         val time = h.planned ?: h.time ?: return null
-        val p = board(h.station ?: return null, slot(time), arriving).find(number, time) ?: return null
+        val p = if (h.station != null) board(h.station, slot(time), arriving).find(number, time) ?: return null else board(stationAt(h.at) ?: return null, slot(time), arriving).exact(number, time) ?: return null
         val known = p.name != "?"
         return h.copy(track = if (known) p.name else h.track, trackChanged = if (known) p.changed else h.trackChanged, time = time.plusSeconds(p.delay.toLong()), planned = time, skipped = p.cancelled)
     }
@@ -103,6 +129,12 @@ class Perrons {
 
         private val NONE = Board(emptyMap(), emptyMap())
 
+        /** Enkel Belgische stations: hun nummer begint met 88. */
+        fun stations(json: String): List<Pair<String, Point>> = JSONObject(json).getJSONArray("station").let { a -> (0 until a.length()).map(a::getJSONObject) }.mapNotNull { o ->
+            val id = o.optString("id").takeLast(7); val x = o.optString("locationX").toDoubleOrNull(); val y = o.optString("locationY").toDoubleOrNull()
+            if (id.startsWith("88") && x != null && y != null) id to Point(y, x) else null
+        }
+
         fun read(json: String): Board {
             val o = JSONObject(json)
             val list = o.optJSONObject("departures")?.optJSONArray("departure") ?: o.optJSONObject("arrivals")?.optJSONArray("arrival") ?: return NONE
@@ -110,6 +142,7 @@ class Perrons {
             val times = HashMap<Long, MutableList<Perron>>()
             val volta = HashMap<String, Perron>()
             val lines = HashMap<Pair<String, Long>, MutableList<Perron>>()
+            val clock = HashMap<String, Long>()
             (0 until list.length()).map(list::getJSONObject).forEach { d ->
                 val vehicle = d.optJSONObject("vehicleinfo")
                 val info = d.optJSONObject("platforminfo")
@@ -118,11 +151,11 @@ class Perrons {
                 // GoVolta apart houden: GV 80 en IC 80 zijn twee verschillende treinen.
                 val own = Regex("\\bGV ?(\\d+)$").find(vehicle?.optString("shortname")?.ifBlank { null } ?: d.optString("vehicle"))
                 if (own != null) volta[own.groupValues[1]] = perron
-                else Regex("\\d+$").find(vehicle?.optString("number")?.ifBlank { null } ?: d.optString("vehicle"))?.value?.let { numbers[it] = perron }
+                else Regex("\\d+$").find(vehicle?.optString("number")?.ifBlank { null } ?: d.optString("vehicle"))?.value?.let { numbers[it] = perron; clock[it] = d.optLong("time") }
                 vehicle?.optString("type")?.takeIf { it.startsWith("S") }?.let { lines.getOrPut(it to d.optLong("time")) { ArrayList() } += perron }
                 if (vehicle?.optString("type") == "IC") times.getOrPut(d.optLong("time")) { ArrayList() } += perron
             }
-            return Board(numbers, times.filterValues { v -> v.none { it.name == "?" } }, volta, lines)
+            return Board(numbers, times.filterValues { v -> v.none { it.name == "?" } }, volta, lines, clock)
         }
 
         /** Legt de live tijden van iRail over de haltes van [t]. */

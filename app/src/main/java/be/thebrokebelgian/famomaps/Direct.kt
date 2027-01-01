@@ -18,9 +18,9 @@ class Direct(private val perrons: Perrons, private val live: Live = Live()) {
     }
     private suspend fun fill(l: Leg): Leg {
         val train = l.ride == Ride.TRAIN
-        if (train && l.number != null && (l.from.station != null || l.to.station != null)) {
+        if (train && l.number != null) {
             val from = perrons.fill(l.from, l.number, false); val to = perrons.fill(l.to, l.number, true)
-            return l.copy(from ?: l.from, to ?: l.to, l.live || from != null || to != null, l.cancelled || from?.skipped == true || to?.skipped == true)
+            if (from != null || to != null || l.from.station != null || l.to.station != null) return l.copy(from ?: l.from, to ?: l.to, l.live || from != null || to != null, l.cancelled || from?.skipped == true || to?.skipped == true)
         }
         val n = live.news(l.trip, train) ?: return l
         val from = n.fill(l.from, false); val to = n.fill(l.to, true)
@@ -31,12 +31,13 @@ class Direct(private val perrons: Perrons, private val live: Live = Live()) {
         // Over meer dan drie uur valt er nog niets live te zeggen, en elk bord is een vraag aan iRail.
         if (d.halt.time?.isAfter(Instant.now().plusSeconds(3 * 3600)) == true) return@map d
         val train = d.ride == Ride.TRAIN
-        val h = if (train && d.number != null && d.halt.station != null) perrons.fill(d.halt, d.number, false) else live.news(d.trip, train)?.fill(d.halt, false)
+        val h = (if (train && d.number != null) perrons.fill(d.halt, d.number, false) else null) ?: if (d.halt.station != null) null else live.news(d.trip, train)?.fill(d.halt, false)
         if (h == null) d else d.copy(halt = h, live = true, cancelled = d.cancelled || h.skipped)
     }.sortedBy { it.halt.time }.let(Transit::unique)
 
     /** Een hele rit met de tijden van de vervoerder zelf, of null als die er niets over zegt. */
     suspend fun ride(t: Train): Train? = perrons.ride(t) ?: live.news(t.id, true)?.fill(t)
+    suspend fun abroad(t: Train): Train = perrons.abroad(t)
     suspend fun file(source: Source): LiveFile? = live.file(source)
 
     private fun seconds(a: Instant?, b: Instant?) = if (a != null && b != null) b.epochSecond - a.epochSecond else 0

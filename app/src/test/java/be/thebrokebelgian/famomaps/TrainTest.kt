@@ -101,6 +101,12 @@ class TrainTest {
         assertFalse("andere dagen ongemoeid", v.on(day.plusDays(1)).first { it.line == "GV 80" }.live)
     }
 
+    @Test fun buitenlandseTreinOpBelgischBord() {
+        val b = Perrons.read("""{"departures":{"departure":[{"time":"1798830000","delay":"60","canceled":"0","vehicle":"BE.NMBS.ICE313","vehicleinfo":{"shortname":"ICE 313","number":"313","type":"ICE"},"platform":"21","platforminfo":{"name":"21","normal":"1"}}]}}""")
+        assertEquals("21", b.exact("313", Instant.ofEpochSecond(1798830060))!!.name); assertNull("ander uur", b.exact("313", Instant.ofEpochSecond(1798833600))); assertNull(b.exact("453", Instant.ofEpochSecond(1798830000)))
+        assertEquals(listOf("8821006" to Point(51.2172, 4.421101)), Perrons.stations("""{"station":[{"id":"BE.NMBS.008821006","locationX":"4.421101","locationY":"51.2172"},{"id":"BE.NMBS.007015400","locationX":"-0.12","locationY":"51.53"}]}"""))
+    }
+
     @Test fun nmbsLiveViaIrail() {
         val t = Train("x", "S53", TrainKind.LOCAL, null, "NMBS/SNCB", listOf(Stop("A", Point(51.0, 3.0), null, at("2027-01-01T10:00:00Z"), station = "8892007"), Stop("B", Point(51.0, 3.2), at("2027-01-01T10:10:00Z"), at("2027-01-01T10:11:00Z"), station = "8893120"),
             Stop("C", Point(51.0, 3.4), at("2027-01-01T10:22:00Z"), null, station = "8894508")), listOf(Point(51.0, 3.0), Point(51.0, 3.4)), false, number = "669")

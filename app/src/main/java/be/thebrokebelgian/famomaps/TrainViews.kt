@@ -99,7 +99,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
                         textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
                     val exit = if (i == 0) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
                     Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                        Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" }).joinToString(", "))
+                        Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" } ?: "spoor onbekend").joinToString(", "))
                         if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
                     }
                 }
