@@ -7,12 +7,13 @@ kant is L of R voor wie in die richting rijdt, en B als er aan beide kanten een 
 """
 import json
 import math
+import multiprocessing
 import re
 import sys
 from collections import defaultdict
 
 REACH = 5.0  # meter van het midden van het spoor tot het perron; het perron achter het spoor ernaast ligt verder
-CELL = 40.0
+CELL = 12.0
 REF = re.compile(r"^(\d{1,3})[A-Za-z]?$|^([A-Z])$")
 
 
@@ -88,10 +89,13 @@ def build(at, rails, platforms, stops, stations):
     def beside(p, d):
         """Perrons links en rechts van een punt op het spoor, zonder een ander spoor ertussen."""
         out = []
+        close = edge.near(p)
+        if not close:
+            return set(), set()
         for side in (1, -1):
             q = (p[0] - d[1] * side * REACH, p[1] + d[0] * side * REACH)
-            hits = [(t, w) for a, b, w in edge.near(p) if (t := cross(p, q, a, b)) is not None]
-            rail = [t for a, b, _ in track.near(p) if (t := cross(p, q, a, b)) is not None and t > .15]
+            hits = [(t, w) for a, b, w in close if (t := cross(p, q, a, b)) is not None]
+            rail = [t for a, b, _ in track.near(p) if hits and (t := cross(p, q, a, b)) is not None and t > .15]
             hits = [h for h in hits if not rail or h[0] < min(rail)]
             out.append({w for _, w in hits})
         return out
@@ -143,6 +147,8 @@ def build(at, rails, platforms, stops, stations):
     passed = set()  # stukken spoor waar een wandeling over liep
     known = set()  # stukken spoor waarvan het nummer gekend is
 
+    good = [0]
+
     def note(p, ref, a, b):
         d = unit(at[a], at[b])
         side, which = judge(p, d, a, b, ref)
@@ -150,6 +156,7 @@ def build(at, rails, platforms, stops, stations):
             taken[w].add(ref)
         if side:
             found.append((p, ref, bearing(d), side))
+            good[0] += 1
         passed.clear()
         walk(p, d, a, b)
         known.update(passed)
@@ -160,10 +167,15 @@ def build(at, rails, platforms, stops, stations):
             note(at[node], ref, node, other)
     for nodes, ref, _ in rails:
         if ref:
+            # Twee geslaagde metingen per spoor volstaan, en na zes mislukte ligt er geen perron.
+            before, tries = good[0], 0
             for a, b in zip(nodes, nodes[1:]):
+                if good[0] - before >= 2 or tries >= 6:
+                    break
                 if a in at and b in at and a != b and math.dist(at[a], at[b]) > 5:
                     m = ((at[a][0] + at[b][0]) / 2, (at[a][1] + at[b][1]) / 2)
                     if any(beside(m, unit(at[a], at[b]))):
+                        tries += 1
                         note(m, ref, a, b)
 
     place = {at[n]: n for n in links if n in at}
@@ -401,11 +413,24 @@ def country(source):
     return rows
 
 
+def quiet(source):
+    """Eén land, met wat het zou afdrukken als tekst: zo lopen de landen naast elkaar en blijft het logboek leesbaar."""
+    import contextlib
+    import io
+    import time
+    out, start = io.StringIO(), time.time()
+    with contextlib.redirect_stdout(out):
+        part = country(source)
+    return out.getvalue() + f"  {time.time() - start:.0f} s\n", part
+
+
 def main(target, *sources):
     rows = []
-    for s in sources:
-        print("==", s.split("/")[-1])
-        rows += country(s)
+    with multiprocessing.Pool() as pool:
+        for s, (text, part) in zip(sources, pool.imap(quiet, sources)):
+            print("==", s.split("/")[-1])
+            print(text, end="", flush=True)
+            rows += part
     # Grensstations staan in twee uittreksels; de rij met de meeste sporen telt.
     best = {}
     for r in rows:

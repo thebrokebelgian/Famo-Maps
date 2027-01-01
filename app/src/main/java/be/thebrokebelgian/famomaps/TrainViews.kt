@@ -114,7 +114,7 @@ private fun StopList(ui: Ui, t: Train, spot: Spot?, tint: Color, ride: Ride = Ri
                     textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
                 val exit = if (i == 0 || ride != Ride.TRAIN) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
                 Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "${ride.stand} $it" } ?: "spoor onbekend".takeIf { ride == Ride.TRAIN }).joinToString(", "))
+                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "${ride.stand} $it" } ?: "spoor ?".takeIf { ride == Ride.TRAIN }).joinToString(", "))
                     if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
                 }
             }
