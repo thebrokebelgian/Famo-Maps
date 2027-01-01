@@ -22,14 +22,14 @@ class BoatsTest {
     }
     @Test fun waterbusPerDagsoort() {
         assertEquals(listOf("11:30" to "Kallosluis", "11:47" to "Hemiksem").first(), times("Steenplein", Boats.BUS, "2027-01-04T11:25", 9).first { it.first == "11:30" && it.second != "Hemiksem" })
-        assertEquals("op zaterdag vaart die door", "Lillo", times("Steenplein", Boats.BUS, "2027-01-09T11:25", 4).first { it.first == "11:30" && it.second != "Hemiksem" }.second)
+        assertEquals("op zaterdag vaart die door", "Lillo-Fort", times("Steenplein", Boats.BUS, "2027-01-09T11:25", 4).first { it.first == "11:30" && it.second != "Hemiksem" }.second)
         assertEquals("feestdag is zondag", times("Steenplein", Boats.BUS, "2027-01-03T19:50", 5), times("Steenplein", Boats.BUS, "2027-01-01T19:50", 5))
-        assertTrue("eindhalte is geen vertrek", times("Lillo", Boats.BUS, "2027-01-04T09:00", 5).all { it.second == "Hemiksem" || it.second == "Steenplein" })
+        assertTrue("eindhalte is geen vertrek", times("Lillo-Fort", Boats.BUS, "2027-01-04T09:00", 5).all { it.second == "Hemiksem" || it.second == "Steenplein" })
     }
     @Test fun heleAfvaart() {
         val d = boats.departures(pier("Hemiksem", Boats.BUS), at("2027-01-04T08:55"), 1).single()
         val t = boats.trip(d.trip!!)!!
-        assertEquals(listOf("Hemiksem", "Kruibeke", "Steenplein", "Sint-Anna", "Zwijndrecht", "Kallosluis", "Liefkenshoek", "Lillo"), t.stops.map { it.name })
+        assertEquals(listOf("Hemiksem", "Kruibeke", "Steenplein", "Sint-Anna", "Zwijndrecht", "Kallosluis", "Liefkenshoek", "Lillo-Fort"), t.stops.map { it.name })
         assertEquals("09:00", t.stops.first().departure!!.hm()); assertEquals("10:30", t.stops.last().arrival!!.hm()); assertTrue(boats.owns(d.trip)); assertFalse(boats.owns("20270101_be-sncb_x"))
     }
     @Test fun reisOverDeSchelde() {
@@ -44,7 +44,7 @@ class BoatsTest {
         assertTrue(boats.journeys(from, to, at("2027-01-04T12:00"), true).all { it.end <= at("2027-01-04T12:00") })
     }
     @Test fun zoeken() {
-        assertEquals(listOf("Linkeroever", "Het Steen"), boats.find("sint-annaveer").map { it.name }); assertTrue(boats.find("waterbus").size == 4); assertEquals("Lillo", boats.find("Lillo").single().name)
+        assertEquals(listOf("Linkeroever", "Het Steen"), boats.find("sint-annaveer").map { it.name }); assertTrue(boats.find("waterbus").size == 4); boats.find("Lillo").single().let { assertEquals("Lillo-Fort", it.name); assertTrue("aan de Schelde, niet in Limburg", it.at.lon < 4.3) }
         assertTrue(boats.find("Brugge").isEmpty()); assertTrue(boats.find("antwerpen").isEmpty())
         assertTrue("Cruiseterminal" in Boats.note(Boats.FERRY, LocalDate.of(2027, 2, 1))); assertFalse("Cruiseterminal" in Boats.note(Boats.FERRY, LocalDate.of(2027, 4, 1)))
     }

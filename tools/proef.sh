@@ -55,7 +55,7 @@ print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")
 adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
 sed 's/<map>/<map><string name="ovdelen">BUS<\/string><boolean name="ovlaag" value="true" \/><boolean name="reviews" value="false" \/>/; s/zaken" value="true"/zaken" value="false"/; s/51.0533258;3.7216806;17.6/51.2235;4.3945;14.6/' tools/proef.xml > /tmp/boot.xml
-begin /tmp/boot.xml; tik 215 85; sleep 3; adb shell input text waterbus; sleep 8; foto zoek; tikop Hemiksem; sleep 6; foto steiger; tikop Vertrektijden; sleep 6; foto bord; tikop Lillo; sleep 5; foto afvaart; leeft "afvaart van de waterbus"
+begin /tmp/boot.xml; tik 215 85; sleep 3; adb shell input text waterbus; sleep 8; foto zoek; tikop Hemiksem; sleep 6; foto steiger; tikop Vertrektijden; sleep 6; foto bord; tikop Lillo-Fort; sleep 5; foto afvaart; leeft "afvaart van de waterbus"
 plaats 4.3997 51.2213; (for _ in $(seq 90); do "$ANDROID_HOME/platform-tools/adb" emu geo fix 4.3997 51.2213 >/dev/null; sleep 1; done) &
 sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string>/' /tmp/boot.xml > /tmp/bootreis.xml
 begin /tmp/bootreis.xml; tik 215 85; sleep 3; adb shell input text Linkeroever; sleep 8; tikop Linkeroever; sleep 6; tikop Route; sleep 25; deel Sint-Annaveer; sleep 3; tikop "Bekijk reis"; sleep 6; foto reis; leeft "reis met de boot"
