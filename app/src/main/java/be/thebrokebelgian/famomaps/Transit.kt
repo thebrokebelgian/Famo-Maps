@@ -153,7 +153,33 @@ class Transit {
         fun departures(json: String): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
             val ride = Ride.of(o.getString("mode"))
             Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
-        }.filter { it.halt.time != null }.sortedBy { it.halt.time }
+        }.filter { it.halt.time != null }.sortedBy { it.halt.time }.let(::unique)
+
+        /**
+         * Dezelfde trein komt soms uit twee bronnen, bijvoorbeeld de Duitse en de Nederlandse, elk met een eigen naam voor het eindpunt.
+         * We houden de rij met live tijden, aangevuld met wat enkel de andere weet.
+         */
+        fun unique(all: List<Departure>): List<Departure> = all.fold(ArrayList<Departure>()) { out, d ->
+            val i = out.indexOfFirst { same(it, d) }
+            if (i < 0) out += d
+            else {
+                val (best, other) = out[i].let { if (d.live && !it.live || d.live == it.live && it.halt.track == null && d.halt.track != null) d to it else it to d }
+                out[i] = best.copy(halt = if (best.halt.track == null && other.halt.track != null) best.halt.copy(track = other.halt.track) else best.halt, cancelled = best.cancelled || other.cancelled, number = best.number ?: other.number, trip = best.trip ?: other.trip)
+            }
+            out
+        }
+        private fun same(a: Departure, b: Departure): Boolean {
+            if (a.ride != b.ride || a.trip != null && a.trip == b.trip) return a.ride == b.ride
+            val x = a.halt.planned ?: a.halt.time; val y = b.halt.planned ?: b.halt.time
+            if (x == null || y == null || Duration.between(x, y).abs().seconds > 60) return false
+            // Bussen in twee richtingen heten hetzelfde en vertrekken soms op dezelfde minuut: daar telt de bestemming volledig.
+            if (a.ride != Ride.TRAIN) return a.line == b.line && a.towards == b.towards && a.halt.at == b.halt.at
+            if (a.number != null && a.number == b.number) return true
+            fun kind(d: Departure) = d.line.substringBefore(" ").replace(Regex("\\s"), "")
+            return kind(a) == kind(b) && (a.towards.isEmpty() || b.towards.isEmpty() || words(a.towards).any { it in words(b.towards) })
+        }
+        private val VAGUE = setOf("station", "hbf", "bhf", "centraal", "central", "gare", "noord", "zuid", "nord", "sud", "ost", "west", "bahnhof", "saint", "sint", "bad", "den", "de", "la", "le", "ns")
+        private fun words(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").split(Regex("[^a-z]+")).filter { it.length > 1 && it !in VAGUE }
 
         /** Vertrekken aan halte [stop]. Kennen we de naam niet, dan aan de halte die het dichtst bij [at] ligt. */
         fun only(all: List<Departure>, stop: String, at: Point): List<Departure> = all.filter { sameStop(it.halt.name, stop) }.ifEmpty {

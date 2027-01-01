@@ -114,7 +114,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
         }
         val edge = 0xFF14181C.toInt()
-        Ov.entries.forEach { o ->
+        Ov.LINES.forEach { o ->
             val color = MapStyle.ovColor(o, dark).toColorInt()
             style.withImage(MapStyle.stopImage(o), when (o) {
                 Ov.TRAIN -> image(26f) { c, p ->
@@ -128,7 +128,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
                     p.color = color; c.drawCircle(6f, 6f, 6f, p)
                     p.color = 0xFFFFFFFF.toInt(); c.drawCircle(6f, 6f, 3.8f, p)
                 }
-                Ov.BUS -> image(12f) { c, p ->
+                else -> image(12f) { c, p ->
                     p.color = edge; c.drawRoundRect(1f, 1f, 11f, 11f, 2.6f, 2.6f, p)
                     p.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(3f, 3f, 9f, 9f, 1.2f, 1.2f, p)
                 }

@@ -10,8 +10,8 @@ android {
         applicationId = "be.thebrokebelgian.famomaps"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.9.1"
+        versionCode = 19
+        versionName = "0.9.2"
         // De x86-varianten zijn enkel nuttig voor een emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emulator")) listOf("x86_64") else emptyList() }
     }
@@ -22,7 +22,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    // De spoorkaart wordt ter plekke gelezen, niet eerst uitgepakt.
+    // De kaarten in de app worden ter plekke gelezen, niet eerst uitgepakt.
     androidResources { noCompress += "pmtiles" }
     packaging { resources { excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1") } }
     testOptions { unitTests.isReturnDefaultValues = true }

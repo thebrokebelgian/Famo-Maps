@@ -1,8 +1,10 @@
 package be.thebrokebelgian.famomaps
 
 enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Velo Antwerpen") }
-enum class Rail(val label: String) { TRACKS("Infrastructuur"), TRAINS("Rijdende treinen") }
-enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus") }
+/** [LIVE] zijn de rijdende treinen; die tekent [MapControl] zelf, de andere staan in de kaartstijl. */
+enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus"), LIVE("Rijdende treinen");
+    companion object { val LINES = listOf(TRAIN, TRAM, BUS) }
+}
 /** Zaken en plekken uit OpenStreetMap, volgens hun soort in de kaarttegels. */
 enum class Venue(val label: String, val color: Int, val glyph: Glyph, vararg kinds: String) {
     FOOD("Eten en drinken", 0xD9363E, Glyph.FOOD, "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream"),
@@ -29,7 +31,7 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 
 /** Alles wat de kaart toont. Enkel een ander thema of een andere ondergrond vraagt een nieuwe stijl; de rest is zichtbaar of niet. */
 data class Look(
-    val dark: Boolean, val base: BaseMap, val rail: Boolean = false, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
+    val dark: Boolean, val base: BaseMap, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
     val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet(),
     val spots: Set<Venue> = emptySet()
 ) {

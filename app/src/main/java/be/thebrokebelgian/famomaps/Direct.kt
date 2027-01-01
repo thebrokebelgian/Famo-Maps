@@ -31,7 +31,7 @@ class Direct(private val perrons: Perrons, private val live: Live = Live()) {
         val train = d.ride == Ride.TRAIN
         val h = if (train && d.number != null && d.halt.station != null) perrons.fill(d.halt, d.number, false) else live.news(d.trip, train)?.fill(d.halt, false)
         if (h == null) d else d.copy(halt = h, live = true, cancelled = d.cancelled || h.skipped)
-    }.sortedBy { it.halt.time }
+    }.sortedBy { it.halt.time }.let(Transit::unique)
 
     /** Een hele rit met de tijden van de vervoerder zelf, of null als die er niets over zegt. */
     suspend fun ride(t: Train): Train? = perrons.ride(t) ?: live.news(t.id, true)?.fill(t)

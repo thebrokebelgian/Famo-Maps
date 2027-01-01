@@ -81,7 +81,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, Rail.TRACKS in ui.rail.shown, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown)
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
@@ -272,7 +272,6 @@ private fun Sources(ui: Ui) {
     val text = when {
         ui.base == BaseMap.SATELLITE -> "© OpenStreetMap, luchtfoto's: zie bronnen"
         ui.tracker.on -> "© OpenStreetMap, treinen: Transitous"
-        Rail.TRACKS in ui.rail.shown -> "© OpenStreetMap, stijl: OpenRailwayMap"
         else -> "© OpenStreetMap"
     }
     Text(text, Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
@@ -384,16 +383,14 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
             }
             if (Cycle.VELO in ui.cycle.shown) VeloLegend()
         }
-        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
-        if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
+        ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes, elk apart te kiezen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.LINES)) }
+        if (ui.ov.on) {
+            Parts(Ov.LINES, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
+            Parts(listOf(Ov.LIVE), ui.ov.shown, { it.label }, { accent }) { ui.pickOv(ui.ov.flip(it)) }
+            if (Ov.LIVE in ui.ov.shown) TrainLegend()
+        }
         ToggleRow("Zaken en plekken", ui.spots.on, "Zoom in tot je straten ziet", framed = false, leading = { LayerIcon(Glyph.SHOP, Color(0xFF000000 or Venue.SHOPS.color.toLong())) }) { ui.pickSpots(ui.spots.turn(it, Venue.entries)) }
         if (ui.spots.on) Venue.entries.chunked(2).forEach { row -> Parts(row, ui.spots.shown, { it.label }, { Color(0xFF000000 or it.color.toLong()) }) { ui.pickSpots(ui.spots.flip(it)) } }
-        ToggleRow("Spoorweglaag", ui.rail.on, "Infrastructuur en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }) { ui.pickRail(ui.rail.turn(it, Rail.entries)) }
-        if (ui.rail.on) {
-            Parts(Rail.entries, ui.rail.shown, { it.label }, { if (it == Rail.TRACKS) Famo.Rail else accent }) { ui.pickRail(ui.rail.flip(it)) }
-            if (Rail.TRACKS in ui.rail.shown) RailLegend()
-            if (Rail.TRAINS in ui.rail.shown) TrainLegend()
-        }
     }
 }
 
@@ -456,23 +453,6 @@ private fun BaseTile(base: BaseMap, on: Boolean, modifier: Modifier, onClick: ()
 }
 
 @Composable
-private fun RailLegend() {
-    val dark = isDark
-    val items = listOf(0xFFFF0C00 to "Hogesnelheid", 0xFFFF8100 to "Hoofdlijn", 0xFFC4B600 to "Zijlijn", (if (dark) 0xFFC9B27A else 0xFF4A4A4A) to "Zijspoor", 0xFFD877B8 to "Tram", (if (dark) 0xFFA08C80 else 0xFF70584D) to "Buiten dienst")
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        items.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (c, t) ->
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(18.dp, 4.dp).clip(CircleShape).background(Color(c))); Detail(t, MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun pagePadding(): PaddingValues {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -511,8 +491,8 @@ private fun Settings(ui: Ui) {
                 ui.choose(when (it) { "Donker" -> ThemeChoice.DARK; "Licht" -> ThemeChoice.LIGHT; else -> ThemeChoice.SYSTEM })
             }
         }
-        SectionTitle("Zaken")
-        GlassCard { ToggleRow("Openingsuren en reviews van Google", ui.reviews, "Google ziet dan welke zaak je opent", framed = false, onChange = ui::showReviews) }
+        SectionTitle("Google")
+        GlassCard { ToggleRow("Google-gegevens gebruiken", ui.reviews, if (ui.reviews) "Openingsuren en reviews. Google ziet welke zaak je opent" else "Zaken komen enkel uit OpenStreetMap", framed = false, onChange = ui::showReviews) }
         SectionTitle("Stem")
         VoiceCard(ui)
         SectionTitle("Offline routes")
@@ -541,7 +521,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -558,13 +538,12 @@ private fun SourcesModal(onClose: () -> Unit) {
     val uri = LocalUriHandler.current
     LiquidModal("Bronnen", onClose, dismiss = "Sluiten") {
         listOf(
-            Triple("OpenStreetMap", "Kaartgegevens, spoor, fietsknooppunten, lijnen en haltes, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
+            Triple("OpenStreetMap", "Kaartgegevens, fietsknooppunten, lijnen en haltes, © de bijdragers, ODbL", "https://www.openstreetmap.org/copyright"),
             Triple("Nominatim", "Openingsuren en contactgegevens van zaken uit OpenStreetMap, ODbL", "https://operations.osmfoundation.org/policies/nominatim/"),
             Triple("Google Maps", "Openingsuren en reviews, getoond op de pagina van Google zelf", "https://www.google.com/maps"),
             Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
             Triple("MapTiler en OSM Bright", "Kleuren van de kaart, CC BY 4.0", "https://github.com/openmaptiles/osm-bright-gl-style"),
             Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),
-            Triple("OpenRailwayMap", "Kleuren van de spoorlaag en zoeken naar spoorpunten", "https://openrailwaymap.app"),
             Triple("Terrain Tiles", "Hoogtegegevens: Mapzen, SRTM, EU-DEM en andere", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"),
             Triple("Digitaal Vlaanderen", "Luchtfoto's Vlaanderen en Brussel", "https://www.vlaanderen.be/digitaal-vlaanderen"),
             Triple("Service public de Wallonie", "Luchtfoto's Wallonië", "https://geoportail.wallonie.be"),

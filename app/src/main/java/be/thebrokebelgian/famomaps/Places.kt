@@ -5,8 +5,6 @@ import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -54,21 +52,16 @@ fun distance(metres: Double): String = when {
     else -> "${Math.round(metres / 1000)}\u00A0km"
 }
 
-/** Plaatsen, adressen en haltes zoeken via Transitous; met de spoorlaag aan ook spoorpunten op naam of afkorting via OpenRailwayMap. */
+/** Plaatsen, adressen en haltes zoeken via Transitous. */
 class Search {
     private val net = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build()
 
-    suspend fun find(text: String, near: Point?, rail: Boolean): List<Place> = coroutineScope {
-        val tracks = async { if (rail) try { facilities(get(railUrl(text))) } catch (_: IOException) { emptyList() } else emptyList() }
-        val places = parse(get(url(text, near), TRANSITOUS_AGENT))
-        merge(places, tracks.await())
-    }
+    suspend fun find(text: String, near: Point?): List<Place> = merge(parse(get(url(text, near), TRANSITOUS_AGENT)))
 
     private fun url(text: String, near: Point?) = "https://api.transitous.org/api/v1/geocode".toHttpUrl().newBuilder().addQueryParameter("text", text).addQueryParameter("language", "nl").apply {
         // Afgerond op een honderdste graad: genoeg om dichtbij eerst te tonen, zonder je exacte plek door te geven.
         if (near != null) { addQueryParameter("place", "%.2f,%.2f".format(Locale.ROOT, near.lat, near.lon)); addQueryParameter("placeBias", "5") }
     }.build()
-    private fun railUrl(text: String) = "https://openrailwaymap.app/api/facility".toHttpUrl().newBuilder().addQueryParameter("q", text).addQueryParameter("limit", "4").addQueryParameter("lang", "nl").build()
 
     private suspend fun get(url: HttpUrl, agent: String = Tiles.AGENT): String = withContext(Dispatchers.IO) {
         net.newCall(Request.Builder().url(url).header("User-Agent", agent).build()).execute().use {
@@ -95,15 +88,8 @@ class Search {
                 .distinct().joinToString(", "), Point(r.getDouble("lat"), r.getDouble("lon")))
         }
 
-        fun facilities(json: String): List<Place> = JSONArray(json).objects().mapNotNull { r ->
-            val name = r.text("localized_name") ?: r.text("name") ?: return@mapNotNull null
-            // Deze dienst wisselt lengte en breedte om. In West-Europa is de breedte altijd het grootste getal.
-            val a = r.getDouble("latitude"); val b = r.getDouble("longitude")
-            Place(name, listOfNotNull(Kinds.label(r.text("feature")), r.text("railway_ref")).joinToString(", "), Point(maxOf(a, b), minOf(a, b)))
-        }
-
-        /** Hetzelfde station uit twee bronnen tonen we één keer. */
-        fun merge(places: List<Place>, rail: List<Place>): List<Place> = (rail + places).fold(emptyList<Place>()) { all, p ->
+        /** Dezelfde plek uit twee bronnen tonen we één keer. */
+        fun merge(places: List<Place>): List<Place> = places.fold(emptyList<Place>()) { all, p ->
             if (all.any { it.name.equals(p.name, true) && Geo.metres(it.at, p.at) < 600 }) all else all + p
         }.take(10)
     }
@@ -149,14 +135,13 @@ class Store(context: Context) {
             // In versie 0.7.0 was Velo een eigen laag.
             .let { if (!prefs.getBoolean("velo", false)) it else Pick(true, it.shown + Cycle.VELO) }
         set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).remove("velo").apply()
-    /** Voor versie 0.7.2 waren rijdende treinen een eigen laag. */
-    var rail: Pick<Rail>
-        get() = setOfNotNull(Rail.TRACKS.takeIf { prefs.getBoolean("spoor", false) }, Rail.TRAINS.takeIf { prefs.getBoolean("treinen", false) })
-            .let { old -> Pick(prefs.getBoolean("spoorlaag", old.isNotEmpty()), parts<Rail>("spoordelen") ?: old.ifEmpty { setOf(Rail.TRACKS) }) }
-        set(v) = prefs.edit().putBoolean("spoorlaag", v.on).putString("spoordelen", text(v.parts)).apply()
     var ov: Pick<Ov>
-        get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.entries.toSet())
-        set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).apply()
+        get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.LINES.toSet()).let { ov ->
+            // Tot versie 0.9 hoorden de rijdende treinen bij een eigen spoorlaag.
+            val trains = if (prefs.contains("spoorlaag")) prefs.getBoolean("spoorlaag", false) && "TRAINS" in prefs.getString("spoordelen", "")!! else prefs.getBoolean("treinen", false)
+            if (trains) Pick(true, ov.shown + Ov.LIVE) else ov
+        }
+        set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).remove("spoorlaag").remove("spoordelen").remove("treinen").apply()
     var spots: Pick<Venue>
         get() = Pick(prefs.getBoolean("zaken", false), parts<Venue>("zaakdelen") ?: Venue.entries.toSet())
         set(v) = prefs.edit().putBoolean("zaken", v.on).putString("zaakdelen", text(v.parts)).apply()

@@ -69,7 +69,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var ov by mutableStateOf(store.ov); private set
     var relief by mutableStateOf(store.relief); private set
     fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
-    fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v }
+    fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.LIVE in v.shown) }
     var spots by mutableStateOf(store.spots); private set
     fun pickSpots(v: Pick<Venue>) { spots = v; store.spots = v }
     var reviews by mutableStateOf(store.reviews); private set
@@ -81,13 +81,12 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
-    val tracker by lazy { Tracker(app, viewModelScope, control, Rail.TRAINS in rail.shown, perrons, direct, ::say) }
+    val tracker by lazy { Tracker(app, viewModelScope, control, Ov.LIVE in ov.shown, perrons, direct, ::say) }
     val velo by lazy { Velo(viewModelScope, control, Cycle.VELO in cycle.shown, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set
     var base by mutableStateOf(store.base); private set
-    var rail by mutableStateOf(store.rail); private set
     var places by mutableStateOf(store.places); private set
     var selected by mutableStateOf<Place?>(null); private set
     var query by mutableStateOf(""); private set
@@ -297,7 +296,6 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     fun choose(t: ThemeChoice) { theme = t; store.theme = t }
     fun choose(b: BaseMap) { base = b; store.base = b }
-    fun pickRail(v: Pick<Rail>) { rail = v; store.rail = v; tracker.show(Rail.TRAINS in v.shown) }
 
     fun select(p: Place?) {
         // Een plek die al bewaard is, tonen we als bewaard.
@@ -321,7 +319,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         if (text.trim().length < 2) { results = null; return }
         searching = viewModelScope.launch {
             delay(350)
-            try { results = search.find(text.trim(), control.position() ?: control.centre(), rail.on) }
+            try { results = search.find(text.trim(), control.position() ?: control.centre()) }
             catch (e: IOException) { results = null; searchError = if (Net.offline(e)) "Zoeken lukt niet zonder internet. Je bewaarde plekken vind je hier wel." else "De zoekserver antwoordt niet. Probeer het zo dadelijk opnieuw." }
         }
     }

@@ -6,15 +6,14 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëfschaduw en hoogtelijnen, elk apart te kiezen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem brengt je met gewone aanwijzingen naar het eerste knooppunt en zegt daarna enkel nog, vlak voor elk knooppunt, naar welk je verder rijdt. Werkt offline.
-- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), openbaar vervoer (trein, tram, bus), zaken en plekken, en spoor. Elk onderdeel is apart aan te klikken.
+- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), openbaar vervoer (trein, tram, bus en rijdende treinen), zaken en plekken. Elk onderdeel is apart aan te klikken.
 - **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland, Luxemburg, Duitsland en Frankrijk. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Velo Antwerpen**, als onderdeel van de fietslaag: alle stations met het aantal fietsen en hoe vol ze zijn, elke minuut ververst. Tik op een station voor de vrije plaatsen. Heeft internet nodig.
 - **Zaken en plekken** uit OpenStreetMap: eten en drinken, winkels, bedrijven en vrije tijd. Tik op een zaak voor de openingsuren en reviews op de pagina van Google Maps zelf, in een browservenster in de app; de app leest er niets uit. Uit te zetten bij Instellingen; dan komen openingsuren, adres, telefoon en website uit OpenStreetMap (via Nominatim).
 - **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
-- **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
-- **Spoorweglaag** bovenop elke kaart: infrastructuur en, als je wil, rijdende treinen, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. De sporen zitten in de app en werken dus altijd offline.
-- **Zoeken** naar plaatsen, adressen en haltes. Met de spoorlaag aan ook op spoorafkorting, zoals `FGSP`.
+- **Rijdende treinen** op de kaart, als onderdeel van de OV-laag, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
+- **Zoeken** naar plaatsen, adressen en haltes.
 - **Bewaarde plekken** en je eigen positie volgen.
 - **Offline**: wat je bekeek blijft bewaard, en je kan kaartgebieden en routegegevens vooraf downloaden.
 
@@ -34,12 +33,12 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `VeloFeed.kt` leest de open gegevens (GBFS) van Velo Antwerpen, `Velo.kt` ververst ze zolang de stad in beeld is.
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
-- `tools/spoor.sh` en `tools/spoor.py` bouwen de spoorkaart uit OpenStreetMap, `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.
+- `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.
 
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
 ## Bronnen
-OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, Belgian Mobility, OpenOV, SNCF en ilévia (via transport.data.gouv.fr, ODbL), BRouter. De tegels van OpenRailwayMap zelf zijn enkel toegankelijk voor sites die zij goedkeuren; daarom maakt Famo Maps een eigen spoorlaag, met hun kleuren.
+OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, Belgian Mobility, OpenOV, SNCF en ilévia (via transport.data.gouv.fr, ODbL), BRouter.
 
 Sentinel-2 cloudless en Transitous zijn enkel voor niet-commercieel gebruik.
 
@@ -47,13 +46,12 @@ Sentinel-2 cloudless en Transitous zijn enkel voor niet-commercieel gebruik.
 Android 8.0+ (API 26). Het volledige glaseffect vraagt Android 13 of hoger. JDK 21, Android SDK 36, Gradle 9.3.0:
 
 ```bash
-tools/spoor.sh   # één keer, downloadt ongeveer 11 GB; vraagt osmium-tool en tippecanoe
-tools/knopen.sh  # idem, vraagt ook het Python-pakket osmium
+tools/knopen.sh  # één keer; vraagt osmium-tool, tippecanoe en het Python-pakket osmium
 tools/ov.sh      # ongeveer 11 GB, vraagt hetzelfde
 gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
-GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder die bestanden bouwt en werkt de app ook, maar zonder spoorlaag, knooppunten en OV-laag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
+GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder die bestanden bouwt en werkt de app ook, maar zonder knooppunten en OV-laag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
 
 Alle builds gebruiken dezelfde debug-sleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden.
 

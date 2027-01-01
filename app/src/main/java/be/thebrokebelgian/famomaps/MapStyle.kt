@@ -20,7 +20,7 @@ private val day = Ink("#F8F4F0", "#F1ECE7", "#D8E8C8", "#D3E3C3", "#E3EDD6", "#B
 
 /**
  * De volledige stijl als MapLibre-JSON. Alle bronnen wijzen naar [Tiles.HOST], zodat offline en online dezelfde kaart geven.
- * De basiskaart volgt het OpenMapTiles-schema. De spoorlaag zit in de app zelf (zie tools/spoor.py), met de kleuren van OpenRailwayMap.
+ * De basiskaart volgt het OpenMapTiles-schema. Lijnen en haltes van het openbaar vervoer zitten in de app zelf (zie tools/ov.py).
  */
 object MapStyle {
     val FONTS = listOf("Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic")
@@ -28,7 +28,6 @@ object MapStyle {
     const val ABOVE_CONTOURS = "gebouw"
     /** Eerste laag met tekst: routes gaan daaronder, zodat straatnamen leesbaar blijven. */
     const val FIRST_LABEL = "beeknaam"
-    const val RAIL_PREFIX = "spoor-"
     const val CONTOUR_PREFIX = "hoogtelijn"
     private const val POI_STOPS = "poi-halte"
     /** Gewone plekken, als de laag met zaken aanstaat: die tekent de zaken zelf al. */
@@ -39,7 +38,6 @@ object MapStyle {
     fun spotImage(s: Venue) = "plek-${s.name}"
     /** Beeld van een stip bij een plek; de app tekent het zelf. */
     const val DOT = "stip"
-    private const val RAIL = "spoor"
     const val CYCLE_PATHS = "fietspad"
     const val NODE_PREFIX = "knoop"
     /** De nummers van de fietsknooppunten; hierop kan je tikken. */
@@ -52,11 +50,12 @@ object MapStyle {
         Ov.TRAIN -> if (dark) "#FF8100" else "#F07400"
         Ov.TRAM -> if (dark) "#E883C1" else "#BE3A8C"
         Ov.BUS -> if (dark) "#FFD21F" else "#F5B800"
+        Ov.LIVE -> routeColor(dark)
     }
     fun nodeColor(dark: Boolean) = if (dark) "#4FC3C7" else "#00787E"
     private fun nodeFill(dark: Boolean) = if (dark) "#0E4A4D" else "#FFFFFF"
     /** Lagen waarop je kan tikken, belangrijkste eerst. */
-    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte", "spoor-station") + Venue.entries.map(::spotImage) + listOf("poi", "poi-overig", "poi-halte", "plaats-klein", "plaats-groot", "top")
+    val TAPPABLE = listOf("net-TRAIN-halte", "net-TRAM-halte", "net-BUS-halte") + Venue.entries.map(::spotImage) + listOf("poi", "poi-overig", "poi-halte", "plaats-klein", "plaats-groot", "top")
 
     fun groundColor(dark: Boolean) = (if (dark) night else day).ground
     fun cycleColor(dark: Boolean) = (if (dark) night else day).cycle
@@ -83,15 +82,13 @@ object MapStyle {
             layout("line-cap" to "round", "line-join" to "round")
             paint("line-color" to nodeColor(dark || satellite), "line-width" to zoom(1.4, 9 to .8, 11 to 1.6, 14 to 3.4, 17 to 6.0), "line-opacity" to zoom(1.0, 9 to .4, 11 to .75))
         }
-        rail(layers, dark || satellite)
         // De trein bovenaan: waar tram en bus hetzelfde tracé volgen, blijft hij zichtbaar.
-        Ov.entries.reversed().forEach { ovLines(layers, it, dark || satellite) }
+        Ov.LINES.reversed().forEach { ovLines(layers, it, dark || satellite) }
         labels(layers, ink, base == BaseMap.TOPO)
         // Stations boven straten en plekken, maar onder dorpen en steden: die moeten altijd leesbaar blijven.
         val towns = layers.filter { it.getString("id") in listOf("plaats-klein", "plaats-groot", "land") }
         layers.removeAll(towns)
-        stations(layers, ink)
-        Ov.entries.reversed().forEach { ovStops(layers, it, ink, dark || satellite) }
+        Ov.LINES.reversed().forEach { ovStops(layers, it, ink, dark || satellite) }
         layers += towns
         layers += layer("$NODE_PREFIX-punt", "circle", NODE_PREFIX, "knoop", null, 10.3) {
             paint("circle-color" to nodeFill(dark || satellite), "circle-radius" to zoom(1.2, 10 to 6.5, 13 to 10.5, 16 to 13.0), "circle-stroke-color" to nodeColor(dark || satellite), "circle-stroke-width" to zoom(1.0, 10 to 1.6, 14 to 2.6))
@@ -110,11 +107,10 @@ object MapStyle {
 
     /** Of een laag te zien is, of null voor een laag die altijd hetzelfde blijft. Geldt ook voor de hoogtelijnen, die [MapControl] toevoegt. */
     fun visible(id: String, look: Look): Boolean? = when {
-        id.startsWith(RAIL_PREFIX) -> look.rail
         id.startsWith("$NODE_PREFIX-") -> Cycle.NODES in look.cycle
         id == CYCLE_PATHS -> Cycle.PATHS in look.cycle
         id.startsWith("$OV_PREFIX-") -> look.ov.any { id.startsWith("$OV_PREFIX-${it.name}-") }
-        id == POI_STOPS -> look.ov.isEmpty()
+        id == POI_STOPS -> look.ov.none { it != Ov.LIVE }
         id == "poi" -> look.spots.isEmpty()
         id == POI_REST -> look.spots.isNotEmpty()
         id.startsWith("plek-") -> look.spots.any { spotImage(it) == id }
@@ -130,7 +126,6 @@ object MapStyle {
             .put("tileSize", 256).put("minzoom", min).put("maxzoom", l.maxZoom))
         vector(Layer.BASE, 0)
         put(NODE_PREFIX, JSONObject().put("type", "vector").put("url", "pmtiles://asset://knopen.pmtiles"))
-        put(RAIL, JSONObject().put("type", "vector").put("url", "pmtiles://asset://spoor.pmtiles"))
         put(OV_PREFIX, JSONObject().put("type", "vector").put("url", "pmtiles://asset://ov.pmtiles"))
         if (topo) put(Shade.ID, JSONObject().put("type", "raster").put("tiles", JSONArray().put(url(Shade.ID))).put("tileSize", 256).put("minzoom", 7).put("maxzoom", Shade.MAX_ZOOM))
         raster(Layer.EARTH, 0)
@@ -215,49 +210,14 @@ object MapStyle {
         }
     }
 
-    private fun rail(out: MutableList<JSONObject>, dark: Boolean) {
-        val halo = if (dark) "#1A1C1F" else "#FFFFFF"
-        val yard = if (dark) "#C9B27A" else "#4A4A4A"
-        val kind = arr("get", "soort")
-        val old = arr("==", kind, "oud")
-        val siding = arr("any", arr("==", kind, "zij"), arr("has", "dienst"))
-        val main = arr("all", arr("!", old), arr("!", siding))
-        // Kleuren van OpenRailwayMap; zijspoor is daar zwart, wat op een donkere kaart onzichtbaar zou zijn.
-        val color = arr("match", kind, "snel", "#FF0C00", "hoofd", "#FF8100", "zijlijn", if (dark) "#D6C81E" else "#C4B600",
-            "industrie", if (dark) "#C98A5A" else "#87491D", "toerisme", if (dark) "#A893C4" else "#5B4D70", "tram", "#D877B8", "subway", if (dark) "#7C7AFF" else "#0300C3",
-            "light_rail", "#00BD14", "monorail", "#00BD8B", "funicular", "#D87777", "narrow_gauge", "#A9C400", yard)
-        fun line(suffix: String, filter: JSONArray, min: Double, build: Build.() -> Unit) {
-            out += layer("$RAIL_PREFIX$suffix", "line", RAIL, "spoor", filter, min) {
-                layout("line-join" to "round"); build()
-            }
-        }
-        line("rand", main, 5.0) { paint("line-color" to halo, "line-width" to zoom(1.4, 5 to 1.2, 7 to 1.8, 12 to 3.4, 16 to 6.0, 18 to 9.0), "line-opacity" to .8) }
-        line("oud", old, 10.0) { paint("line-color" to if (dark) "#A08C80" else "#70584D", "line-width" to zoom(1.4, 10 to .8, 16 to 2.5), "line-dasharray" to arr(2.5, 2.5)) }
-        line("zij", siding, 10.5) { paint("line-color" to color, "line-width" to zoom(1.4, 11 to .5, 14 to 1.2, 18 to 4.0)) }
-        line("lijn", main, 5.0) { paint("line-color" to color, "line-width" to zoom(1.4, 5 to .6, 7 to 1.0, 12 to 2.0, 16 to 3.6, 18 to 6.0)) }
-        out += layer("${RAIL_PREFIX}nummer", "symbol", RAIL, "spoor", arr("all", main, arr("has", "lijn")), 10.0) {
-            layout("symbol-placement" to "line", "text-field" to arr("get", "lijn"), "text-font" to arr("Noto Sans Bold"), "text-size" to 11,
-                "symbol-spacing" to 380)
-            paint("text-color" to if (dark) "#FFC78F" else "#8A3F00", "text-halo-color" to halo, "text-halo-width" to 1.8)
-        }
-    }
-
-    private fun stations(out: MutableList<JSONObject>, ink: Ink) {
-        out += layer("spoor-station", "symbol", RAIL, "station", null, 9.5) {
-            layout("text-field" to arr("coalesce", arr("get", "nl"), arr("get", "naam")), "text-font" to arr("case", arr("==", arr("get", "soort"), "station"), arr("literal", arr("Noto Sans Bold")), arr("literal", arr("Noto Sans Regular"))),
-                "text-size" to zoom(1.2, 8 to 10.0, 14 to 13.0), "symbol-sort-key" to arr("match", arr("get", "soort"), "station", 0, "halt", 1, 2), "text-max-width" to 8, "text-padding" to 6)
-            paint("text-color" to ink.strong, "text-halo-color" to ink.halo, "text-halo-width" to 1.8)
-        }
-    }
-
     private fun ovLines(out: MutableList<JSONObject>, o: Ov, dark: Boolean) {
         val color = ovColor(o, dark)
         val mine = arr("==", arr("get", "soort"), o.name)
-        val from = when (o) { Ov.TRAIN -> 6.0; Ov.TRAM -> 10.0; Ov.BUS -> 11.0 }
+        val from = when (o) { Ov.TRAIN -> 6.0; Ov.TRAM -> 10.0; else -> 11.0 }
         val width = when (o) {
             Ov.TRAIN -> arrayOf(6 to .9, 9 to 1.8, 12 to 3.2, 15 to 5.0, 18 to 9.0)
             Ov.TRAM -> arrayOf(10 to 1.0, 12 to 2.0, 15 to 3.6, 18 to 7.0)
-            Ov.BUS -> arrayOf(11 to .7, 13 to 1.8, 15 to 3.0, 18 to 6.0)
+            else -> arrayOf(11 to .7, 13 to 1.8, 15 to 3.0, 18 to 6.0)
         }
         fun line(suffix: String, tint: String, wide: Array<Pair<Int, Double>>, more: Build.() -> Unit = {}) {
             out += layer("$OV_PREFIX-${o.name}-$suffix", "line", OV_PREFIX, "lijn", mine, from) {
@@ -280,9 +240,9 @@ object MapStyle {
     }
 
     private fun ovStops(out: MutableList<JSONObject>, o: Ov, ink: Ink, dark: Boolean) {
-        val kinds = when (o) { Ov.TRAIN -> listOf("station", "halt"); Ov.TRAM -> listOf("tram_stop"); Ov.BUS -> listOf("bus_stop") }
-        val from = when (o) { Ov.TRAIN -> 8.5; Ov.TRAM -> 12.0; Ov.BUS -> 13.2 }
-        val named = when (o) { Ov.TRAIN -> 9.5; Ov.TRAM -> 13.0; Ov.BUS -> 14.6 }
+        val kinds = when (o) { Ov.TRAIN -> listOf("station", "halt"); Ov.TRAM -> listOf("tram_stop"); else -> listOf("bus_stop") }
+        val from = when (o) { Ov.TRAIN -> 8.5; Ov.TRAM -> 12.0; else -> 13.2 }
+        val named = when (o) { Ov.TRAIN -> 9.5; Ov.TRAM -> 13.0; else -> 14.6 }
         val name = arr("coalesce", arr("get", "nl"), arr("get", "naam"))
         out += layer(stopImage(o), "symbol", OV_PREFIX, "halte", any("soort", kinds), from) {
             layout("icon-image" to stopImage(o), "icon-size" to if (o == Ov.TRAIN) zoom(1.2, 8 to .45, 11 to .75, 14 to 1.0) else zoom(1.2, 12 to .6, 15 to 1.0), "icon-allow-overlap" to (o != Ov.TRAIN),

@@ -17,7 +17,6 @@ object Famo {
     val Sky = Color(0xFF0279B8)
     val SkyNight = Color(0xFF38BDF8)
     val Night = Color(0xFF14181C)
-    val Rail = Color(0xFFFF8100)
 }
 
 /** Hemelblauw voor vlakken en schakelaars, zichtbaar op de ondergrond van het thema. */

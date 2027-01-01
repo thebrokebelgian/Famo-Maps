@@ -2,9 +2,10 @@
 # Tijdelijk, zie .github/workflows/proef.yml
 set -u
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
 P=be.thebrokebelgian.famomaps
 echo no | avdmanager create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force >/dev/null
-sed -i "s/^disk.dataPartition.size.*/disk.dataPartition.size=3G/" ~/.android/avd/t.avd/config.ini; df -h / | tail -1
+sed -i "s/^disk.dataPartition.size.*/disk.dataPartition.size=3G/" "$ANDROID_AVD_HOME"/t.avd/config.ini; df -h / | tail -1
 emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 >/tmp/emu.log 2>&1 &
 timeout 120 adb wait-for-device || { cat /tmp/emu.log; exit 1; }
 for _ in $(seq 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done

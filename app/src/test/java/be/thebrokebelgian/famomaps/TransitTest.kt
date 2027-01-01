@@ -29,6 +29,17 @@ class TransitTest {
         assertTrue("perron niet dubbel", d.none { it.halt.track != null && it.halt.name.endsWith("perron ${it.halt.track}") })
     }
 
+    @Test fun dezelfdeTreinUitTweeBronnen() {
+        fun at(line: String, to: String, time: String, live: Boolean, track: String? = null, trip: String = "$line$to$time") = """{"mode":"REGIONAL_RAIL","displayName":"$line","headsign":"$to","realTime":$live,"tripId":"$trip","place":{"name":"Bad Bentheim","lat":52.3,"lon":7.15,"departure":"2027-01-01T$time:00Z","scheduledDeparture":"2027-01-01T$time:00Z"${track?.let { ""","track":"$it"""" }.orEmpty()}}}"""
+        fun seen(vararg t: String) = Transit.departures("""{"stopTimes":[${t.joinToString(",")}]}""").map { Triple(it.towards, it.live, it.halt.track) }
+        assertEquals(listOf(Triple("Coevorden Station NS", true, "3")), seen(at("RB56", "Coevorden Station NS", "17:09", true), at("RB56", "Coevorden", "17:09", false, "3")))
+        assertEquals(1, seen(at("ICE 141", "S Südkreuz Bhf (Berlin)", "17:12", true, "1"), at("ICE 141", "Berlin Südkreuz", "17:12", true, "1")).size)
+        assertEquals(1, seen(at("ICE", "Amsterdam Centraal", "16:51", true, "2"), at("ICE", "Amsterdam Centraal", "16:51", true, "2", "x")).size)
+        assertEquals("twee richtingen blijven staan", 2, seen(at("RB61", "Hengelo", "17:14", true), at("RB61", "Bielefeld Hbf", "17:14", true)).size)
+        assertEquals("een andere trein ook", 2, seen(at("RB61", "Hengelo", "17:14", true), at("RB61", "Hengelo", "18:14", true)).size)
+        assertEquals("zelfde soort eindpunt is niet genoeg", 2, seen(at("RE1", "Köln Hbf", "17:14", true), at("RE1", "Aachen Hbf", "17:14", true)).size)
+    }
+
     @Test fun enkelDeHalteZelf() {
         // Melkmarkt: enkel lijn 11. Tram 4 en 7 stoppen om de hoek, aan andere haltes.
         fun at(stop: String, line: String, lat: Double) = """{"mode":"TRAM","displayName":"$line","headsign":"x","place":{"name":"$stop","lat":$lat,"lon":4.402,"departure":"2027-01-01T15:20:00Z"}}"""

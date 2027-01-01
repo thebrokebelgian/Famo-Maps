@@ -10,8 +10,6 @@
 *.csv
 *.xlsx
 
-# Gebouwd door tools\/spoor.sh
-/app/src/main/assets/spoor.pmtiles
 
 # Gebouwd door tools\/knopen.sh
 /app/src/main/assets/knopen.bin
