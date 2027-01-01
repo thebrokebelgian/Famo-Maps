@@ -1,3 +1,5 @@
+<img src="tools/logo/famo.png" width="120" alt="Logo van Famo Maps">
+
 # Famo Maps
 
 Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en treinen, op basis van OpenStreetMap. In het Nederlands (België), met Liquid Glass, hemelblauwe knoppen en de kaartkleuren van MapTilers open stijl OSM Bright.

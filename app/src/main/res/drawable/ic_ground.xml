@@ -1,9 +1,0 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- De zes banen passen in het zichtbare midden van het icoon, van 18 tot 90. -->
-    <path android:fillColor="#E40303" android:pathData="M0,0h108V108H0z"/>
-    <path android:fillColor="#FF8C00" android:pathData="M0,30c18,-7 36,-7 54,0s36,7 54,0V108H0z"/>
-    <path android:fillColor="#FFED00" android:pathData="M0,42c18,-7 36,-7 54,0s36,7 54,0V108H0z"/>
-    <path android:fillColor="#008026" android:pathData="M0,54c18,-7 36,-7 54,0s36,7 54,0V108H0z"/>
-    <path android:fillColor="#004DFF" android:pathData="M0,66c18,-7 36,-7 54,0s36,7 54,0V108H0z"/>
-    <path android:fillColor="#750787" android:pathData="M0,78c18,-7 36,-7 54,0s36,7 54,0V108H0z"/>
-</vector>

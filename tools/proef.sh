@@ -57,7 +57,10 @@ plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; don
 sed 's/<map>/<map><string name="ovdelen">LIVE<\/string><boolean name="ovlaag" value="true" \/><boolean name="reviews" value="false" \/>/; s/zaken" value="true"/zaken" value="false"/; s/51.0533258;3.7216806;17.6/51.2172;4.4211;15/' tools/proef.xml > /tmp/spoor.xml
 adb shell settings put global auto_time_zone 0; adb shell cmd alarm set-timezone Europe/Brussels; adb shell service call alarm 3 s16 Europe/Brussels >/dev/null; adb shell date
 plek() { sed "s/zaken\" value=\"true\"/zaken\" value=\"false\"/; s/51.0533258;3.7216806;17.6/$2/" tools/proef.xml > /tmp/p.xml; begin /tmp/p.xml; foto "$1"; leeft "$1"; }
-plek kohtao "10.0985;99.8285;15.5"; plek moskou "55.7430;37.5660;16"; plek athene "37.9760;23.7230;16.5"; plek tokio "35.6620;139.7040;16.5"; plek seoel "37.5660;126.9850;16"; plek cairo "30.0480;31.2400;16"
+plek kohtao "10.0985;99.8285;15.5"; tik 262 594; sleep 6; foto kaartje; leeft kaartje
+adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:$P >/dev/null; sleep 5; foto info
+adb shell input keyevent 3; sleep 3; adb shell input swipe 540 1900 540 500 300; sleep 4; foto apps
+adb shell am force-stop $P; adb shell am start -n $P/.MainActivity >/dev/null; sleep 1; foto start
 adb logcat -d -v brief | grep -E "FamoSpoor|FamoRoute" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
