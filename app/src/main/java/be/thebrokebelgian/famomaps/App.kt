@@ -446,7 +446,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Zoeken stuurt met de spoorlaag aan je zoektekst ook naar OpenRailwayMap. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -476,6 +476,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("Sentinel-2 cloudless", "EOX, bevat gewijzigde Copernicus Sentinel-gegevens 2020, CC BY-NC-SA 4.0", "https://s2maps.eu"),
             Triple("GoVolta", "Ingebouwde dienstregeling, voor als er geen internet is", GoVolta.PAGE),
             Triple("OpenOV en ilévia, SNCF via transport.data.gouv.fr", "Live vertraging in Nederland en Frankrijk (SNCF: ODbL)", "https://transport.data.gouv.fr/datasets/horaires-sncf"),
+            Triple("Belgian Mobility", "Live vertraging van De Lijn en TEC", "https://data.belgianmobility.io"),
             Triple("iRail", "Sporen en live vertraging van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),
             Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),

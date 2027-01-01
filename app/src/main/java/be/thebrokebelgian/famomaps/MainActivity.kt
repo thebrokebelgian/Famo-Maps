@@ -65,7 +65,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val snackbar = SnackbarHostState()
 
     private val perrons = Perrons()
-    private val direct = Direct(perrons)
+    private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
     val tracker by lazy { Tracker(app, viewModelScope, control, store, perrons, direct, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)

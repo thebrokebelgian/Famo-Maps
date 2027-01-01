@@ -52,6 +52,25 @@ class LiveFileTest {
         assertEquals(125, file(Source.LILLE, "rijsel.pb").find("5497725", "20270101")!!.at("RLO002", at(1798808905 - 125), false)!!.delay)
     }
 
+    @Test fun deLijnEnTec() {
+        val f = file(Source.DE_LIJN, "delijn.pb")
+        val id = "gt:delijn:2007_290_59_2--GTRA27A_2112-1112GBR1121_9301_e2ef5f268db0dfd942ea18b843129ac46da4097623779c9d133860c2baf16567"
+        assertEquals(Source.DE_LIJN to id, Source.of("20270101_14:00_be-delijn_$id", false))
+        val n = f.find(id, "20270101")!!
+        assertEquals(69, n.at("gs:delijn:204911", at(1798810329 - 69), false)!!.delay)
+        // De Lijn meldt alleen gemeten haltes; de andere staan er als "geen gegevens" in.
+        assertEquals("halte verderop", 69, n.at("gs:delijn:200314", at(1798810329 + 1200), false)!!.delay)
+        assertTrue(f.find("gt:delijn:1004_52_452_3ANTRAM-32_1128-0209HBK1281_1901_7bd3c4f71acd26bf3a267283024d27e5a02fc0646503043737076132b4bc725c", "20270101")!!.cancelled)
+        assertEquals(180, file(Source.TEC, "tec.pb").find("gt:tec:57585665-H_2026-H26_P7-Dimanche-13", "20270101")!!.at("gs:tec:H1ms276a", at(1798800843 - 180), false)!!.delay)
+        assertEquals("gs:delijn:104521", Transit.stopNumber("be-delijn_gs:delijn:104521")); assertEquals("gs:tec:a_b", Transit.stopNumber("be-tec_gs:tec:a_b")); assertEquals("3970", Transit.stopNumber("nl-OpenOV_3970"))
+    }
+
+    @Test fun daglimiet() {
+        val b = Live.Budget()
+        assertEquals(90, (1..200).count { b.take(Source.DE_LIJN) }); assertTrue("andere bron telt apart", b.take(Source.TEC)); assertTrue((1..500).all { b.take(Source.SNCF) })
+        b.empty(Source.TEC); assertFalse(b.take(Source.TEC))
+    }
+
     @Test fun juisteBron() {
         assertEquals(Source.DUTCH_TRAINS to "404883340", Source.of("20270101_13:40_nl-OpenOV_404883340", true)); assertEquals(Source.DUTCH_CITY, Source.of("20270101_13:40_nl-OpenOV_404883340", false)?.first)
         assertNull(Source.of("20270101_13:40_de-DELFI_3532946291", true)); assertNull(Source.of(null, true)); assertNull(Source.of("onzin", false))

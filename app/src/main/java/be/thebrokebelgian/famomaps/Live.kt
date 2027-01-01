@@ -12,12 +12,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** Live bestanden (GTFS-Realtime) die vervoerders zonder sleutel publiceren. [age]: hoe lang we een bestand hergebruiken, in seconden. */
-enum class Source(val url: String, val age: Int) {
+enum class Source(val url: String, val age: Int, /** Hoogste aantal keer per dag dat we het bestand vragen; null is onbeperkt. */ val daily: Int? = null) {
     DUTCH_TRAINS("https://gtfs.openov.nl/gtfs-rt/trainUpdates.pb", 60),
     /** Bus, tram en metro van alle Nederlandse vervoerders samen: ruim 1 MB, dus niet te vaak. */
     DUTCH_CITY("https://gtfs.openov.nl/gtfs-rt/tripUpdates.pb", 90),
     SNCF("https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates", 60),
-    LILLE("https://proxy.transport.data.gouv.fr/resource/ilevia-lille-gtfs-rt", 45);
+    LILLE("https://proxy.transport.data.gouv.fr/resource/ilevia-lille-gtfs-rt", 45),
+    /** Belgian Mobility laat zonder sleutel een honderdtal vragen per dag toe. Daar blijven we onder; daarna neemt Transitous over. */
+    DE_LIJN("https://api-management-opendata-production.azure-api.net/api/gtfs/feed/delijn/rt/trip-update?format=protobuf", 120, 90),
+    TEC("https://api-management-opendata-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf", 120, 90);
 
     companion object {
         /** Welk bestand over een rit van Transitous gaat, en hoe die rit daarin heet. Null als de vervoerder niets open publiceert. */
@@ -27,6 +30,8 @@ enum class Source(val url: String, val age: Int) {
                 rest.startsWith("nl-OpenOV_") -> (if (train) DUTCH_TRAINS else DUTCH_CITY) to rest.substringAfterLast('_')
                 // SNCF gebruikt in elk bestand andere ritnummers; het treinnummer is overal hetzelfde.
                 rest.startsWith("fr-horaires-sncf_") -> Regex("SN(\\d+)F").find(rest)?.let { SNCF to it.groupValues[1] }
+                rest.startsWith("be-delijn_") -> DE_LIJN to rest.removePrefix("be-delijn_")
+                rest.startsWith("be-tec_") -> TEC to rest.removePrefix("be-tec_")
                 rest.startsWith("fr-ilevia-") -> LILLE to rest.substringAfterLast('_')
                 else -> null
             }
@@ -124,7 +129,22 @@ class LiveFile(private val data: ByteArray, private val name: (String) -> String
 }
 
 /** Haalt de live bestanden op, elk hoogstens één keer per [Source.age]. Mislukt dat, dan blijft gewoon staan wat Transitous gaf. */
-class Live {
+class Live(private val budget: Budget = Budget()) {
+    /** Telt per dag hoe vaak we een bron met een daglimiet gevraagd hebben. */
+    open class Budget {
+        private val used = HashMap<String, Int>()
+        protected open fun get(key: String) = used[key] ?: 0
+        protected open fun put(key: String, n: Int) { used[key] = n }
+        private fun key(s: Source) = "${s.name} ${java.time.LocalDate.now(GoVolta.ZONE)}"
+        fun take(s: Source): Boolean { val max = s.daily ?: return true; val n = get(key(s)); if (n >= max) return false; put(key(s), n + 1); return true }
+        /** De server zegt zelf dat het genoeg is voor vandaag. */
+        fun empty(s: Source) { s.daily?.let { put(key(s), it) } }
+    }
+    class SavedBudget(private val prefs: android.content.SharedPreferences) : Budget() {
+        override fun get(key: String) = prefs.getInt(key, 0)
+        override fun put(key: String, n: Int) { prefs.edit().apply { prefs.all.keys.filter { it.substringAfter(' ') != key.substringAfter(' ') }.forEach(::remove) }.putInt(key, n).apply() }
+    }
+
     private val net = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
     private class Kept(val at: Long, val file: LiveFile?)
     private val kept = HashMap<Source, Kept>()
@@ -133,8 +153,11 @@ class Live {
     suspend fun file(source: Source): LiveFile? = turns.getValue(source).withLock {
         val now = System.currentTimeMillis()
         kept[source]?.takeIf { now - it.at < source.age * 1000L }?.let { return it.file }
+        if (!budget.take(source)) return null
         val file = try {
-            val data = runInterruptible(Dispatchers.IO) { net.newCall(Request.Builder().url(source.url).header("User-Agent", Tiles.AGENT).build()).execute().use { if (it.isSuccessful) it.body!!.bytes() else throw IOException("HTTP ${it.code}") } }
+            val data = runInterruptible(Dispatchers.IO) { net.newCall(Request.Builder().url(source.url).header("User-Agent", Tiles.AGENT).build()).execute().use { 
+                if (it.code in listOf(401, 403, 429)) budget.empty(source)
+                if (it.isSuccessful) it.body!!.bytes() else throw IOException("HTTP ${it.code}") } }
             withContext(Dispatchers.Default) { LiveFile.read(source, data) }.takeIf { it.fresh() }
         } catch (_: IOException) { null }
         kept[source] = Kept(now, file)

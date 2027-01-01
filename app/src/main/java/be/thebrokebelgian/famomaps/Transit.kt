@@ -140,7 +140,8 @@ class Transit {
         }
 
         private fun line(o: JSONObject, ride: Ride) = if (ride.onFoot) "" else (o.text("displayName") ?: o.text("routeShortName") ?: o.text("tripShortName") ?: ride.label)
-        fun stopNumber(stopId: String?): String? = stopId?.substringAfterLast('_')
+        /** Zonder het voorvoegsel dat Transitous per bron toevoegt, zoals "be-delijn_". */
+        fun stopNumber(stopId: String?): String? = stopId?.replace(Regex("^[a-z]{2}-[^_]+_"), "")
         /** Stationsnummer als de halte uit de gegevens van de NMBS komt. */
         fun nmbs(stopId: String?): String? = stopId?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("8\\d{6}").find(it)?.value }
         private fun number(o: JSONObject) = (o.text("tripShortName") ?: o.text("displayName"))?.let { Regex("\\d+").findAll(it).lastOrNull()?.value }

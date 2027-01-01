@@ -3,7 +3,7 @@ package be.thebrokebelgian.famomaps
 import java.time.Instant
 
 /**
- * Vertraging rechtstreeks van de vervoerder: NMBS via iRail, Nederland, SNCF en Rijsel uit hun eigen open bestanden.
+ * Vertraging rechtstreeks van de vervoerder: NMBS via iRail, De Lijn, TEC, Nederland, SNCF en Rijsel uit hun eigen open bestanden.
  * Transitous levert de dienstregeling, en de vertraging als de vervoerder zelf niets open aanbiedt of niet antwoordt.
  */
 class Direct(private val perrons: Perrons, private val live: Live = Live()) {
