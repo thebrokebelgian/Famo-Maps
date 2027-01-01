@@ -282,22 +282,51 @@ private fun PreferModal(ui: Ui, onClose: () -> Unit) {
 /** Vertrektijden aan een halte of station, elke halve minuut ververst. */
 @Composable
 fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
-    var list by remember { mutableStateOf<List<Departure>?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var only by remember { mutableStateOf<Ride?>(null) }
-    WhileVisible(place) { while (true) { try { list = ui.departures(place); problem = null } catch (e: IOException) { if (list == null) problem = e.message }; delay(30_000) } }
+    val station = place.detail.startsWith("Station")
+    // Aan een station wil je eerst de treinen zien; de bussen ervoor zitten achter "Alles".
+    var only by remember { mutableStateOf(if (station) Ride.TRAIN else null) }
+    var count by remember(only) { mutableStateOf(PAGE) }
+    var list by remember(only) { mutableStateOf<List<Departure>?>(null) }
+    var problem by remember(only) { mutableStateOf<String?>(null) }
+    var kinds by remember { mutableStateOf(if (station) listOf(Ride.TRAIN) else emptyList()) }
+    /** Hoeveel er gevraagd werd voor wat er nu staat; minder dan [count] is nog aan het laden. */
+    var loaded by remember(only) { mutableStateOf(0) }
+    WhileVisible(Triple(place, only, count)) {
+        while (true) {
+            try {
+                val found = ui.departures(place, only, count)
+                if (station && only == Ride.TRAIN && found.isEmpty()) only = null
+                list = found; loaded = count; problem = null
+                if (only == null) kinds = (kinds + found.map { it.ride }).distinct().sorted()
+            } catch (e: IOException) { if (list == null) problem = e.message else loaded = count }
+            delay(30_000)
+        }
+    }
     LiquidModal(place.name, onClose, dismiss = "Sluiten") {
         val all = list
-        val kinds = all.orEmpty().map { it.ride }.distinct().sorted()
-        if (kinds.size > 1) Choice((listOf("Alles") + kinds.map { it.label }).take(4), only?.label ?: "Alles") { t -> only = kinds.firstOrNull { it.label == t } }
+        if (kinds.size > 1 || station) Choice((kinds.map { it.label } + "Alles").take(4), only?.label ?: "Alles") { t -> only = kinds.firstOrNull { it.label == t } }
         when {
             problem != null -> Text(problem!!, color = late)
-            all == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("Vertrektijden ophalen") }
+            all == null -> Busy("Vertrektijden ophalen")
             all.isEmpty() -> Text("Hier vertrekt de komende uren niets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> all.filter { only == null || it.ride == only }.forEach { DepartureRow(it) }
+            else -> {
+                var last = LocalDate.now()
+                all.forEach { d ->
+                    val on = d.halt.time!!.local().toLocalDate()
+                    if (on > last) { last = on; Text(day(on).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleMedium) }
+                    DepartureRow(d)
+                }
+                if (loaded < count) Busy("Latere vertrekken ophalen")
+                else if (count < MOST && all.size >= count / 2) FormButton(if (only == Ride.TRAIN) "Latere treinen tonen" else "Latere vertrekken tonen", Modifier.fillMaxWidth()) { count += PAGE }
+            }
         }
     }
 }
+private const val PAGE = 40
+private const val MOST = 240
+
+@Composable
+private fun Busy(text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text(text) }
 
 @Composable
 private fun DepartureRow(d: Departure) {

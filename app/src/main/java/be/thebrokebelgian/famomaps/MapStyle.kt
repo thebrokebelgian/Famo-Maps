@@ -29,6 +29,8 @@ object MapStyle {
     /** Eerste laag met tekst: routes gaan daaronder, zodat straatnamen leesbaar blijven. */
     const val FIRST_LABEL = "beeknaam"
     const val CONTOUR_PREFIX = "hoogtelijn"
+    /** Gebouwen in hoogte. */
+    const val DEPTH = "gebouw-3d"
     private const val POI_STOPS = "poi-halte"
     /** Gewone plekken, als de laag met zaken aanstaat: die tekent de zaken zelf al. */
     private const val POI_REST = "poi-overig"
@@ -84,6 +86,12 @@ object MapStyle {
         }
         // De trein bovenaan: waar tram en bus hetzelfde tracé volgen, blijft hij zichtbaar.
         Ov.LINES.reversed().forEach { ovLines(layers, it, dark || satellite) }
+        // Boven de wegen maar onder de namen, zodat straatnamen leesbaar blijven.
+        layers += layer(DEPTH, "fill-extrusion", Layer.BASE.id, "building", arr("!=", arr("get", "hide_3d"), true), 14.5) {
+            val tall = arr("coalesce", arr("get", "render_height"), 5)
+            paint("fill-extrusion-color" to if (satellite) "#D9DEE2" else if (dark) "#4A5057" else "#E3D9CF", "fill-extrusion-opacity" to if (satellite) .55 else .82, "fill-extrusion-vertical-gradient" to true,
+                "fill-extrusion-height" to arr("interpolate", arr("linear"), arr("zoom"), 14.5, 0, 15.5, tall), "fill-extrusion-base" to arr("interpolate", arr("linear"), arr("zoom"), 14.5, 0, 15.5, arr("coalesce", arr("get", "render_min_height"), 0)))
+        }
         labels(layers, ink, base == BaseMap.TOPO)
         // Stations boven straten en plekken, maar onder dorpen en steden: die moeten altijd leesbaar blijven.
         val towns = layers.filter { it.getString("id") in listOf("plaats-klein", "plaats-groot", "land") }
@@ -110,6 +118,7 @@ object MapStyle {
         id.startsWith("$NODE_PREFIX-") -> Cycle.NODES in look.cycle
         id == CYCLE_PATHS -> Cycle.PATHS in look.cycle
         id.startsWith("$OV_PREFIX-") -> look.ov.any { id.startsWith("$OV_PREFIX-${it.name}-") }
+        id == DEPTH -> look.depth
         id == POI_STOPS -> look.ov.none { it != Ov.LIVE }
         id == "poi" -> look.spots.isEmpty()
         id == POI_REST -> look.spots.isNotEmpty()

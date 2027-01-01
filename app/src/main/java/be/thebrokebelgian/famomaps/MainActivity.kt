@@ -83,6 +83,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     /** Stopte de app de vorige keer met het venster van Google open? Dan zetten we het uit. */
     fun googleTrouble(): Boolean = store.googleOpen.also { if (it) { store.googleOpen = false; showReviews(false) } }
     val infos = PlaceInfos()
+    var depth by mutableStateOf(store.depth); private set
+    fun showDepth(on: Boolean) { depth = on; store.depth = on }
     fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }
 
     private val perrons = Perrons()
@@ -252,7 +254,11 @@ class Ui(app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
         }
     }
-    suspend fun departures(p: Place): List<Departure> = direct.fill(transit.departures(p.at, stop = p.name.takeIf { !p.detail.startsWith("Station") }))
+    suspend fun departures(p: Place, ride: Ride?, count: Int): List<Departure> {
+        val stop = p.name.takeIf { !p.detail.startsWith("Station") }
+        val list = try { transit.departures(p.at, stop, ride, count) } catch (e: RouteError) { if (ride == null) throw e; transit.departures(p.at, stop, null, count * 3).filter { it.ride == ride } }
+        return direct.fill(list)
+    }
 
     private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
 

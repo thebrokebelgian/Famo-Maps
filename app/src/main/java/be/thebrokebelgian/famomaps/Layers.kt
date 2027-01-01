@@ -33,7 +33,7 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 data class Look(
     val dark: Boolean, val base: BaseMap, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
     val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet(),
-    val spots: Set<Venue> = emptySet()
+    val spots: Set<Venue> = emptySet(), val depth: Boolean = false
 ) {
     fun sameStyle(other: Look?) = other != null && other.dark == dark && other.base == base
 }

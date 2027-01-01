@@ -81,11 +81,15 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     }
     fun detach() { map = null; located = false }
 
+    /** In 3D kijk je schuin; twee vingers omhoog of omlaag kantelt verder. */
+    private val tilt: Double get() = if (shown?.depth == true) 52.0 else 0.0
+
     /** Past de kaart aan. Lagen aan- of uitzetten hoeft de stijl niet te herladen. */
     fun show(look: Look) {
         val before = shown
         shown = look
         val m = map ?: return
+        if (look.depth != (before?.depth ?: false) && !guiding) m.easeCamera(CameraUpdateFactory.tiltTo(tilt), 500)
         val style = m.style
         if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); return }
         m.setStyle(ovImages(Style.Builder().fromJson(MapStyle.json(look)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!), look.dark || look.base == BaseMap.SATELLITE)) { s ->
@@ -508,7 +512,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val m = map ?: return
         m.locationComponent.takeIf { it.isLocationComponentActivated }?.let { it.cameraMode = CameraMode.NONE; it.paddingWhileTracking(DoubleArray(4), 0) }
         m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(m.cameraPosition.target).zoom(15.0).tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()), 600)
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(m.cameraPosition.target).zoom(15.0).tilt(tilt).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0).build()), 600)
     }
     /** Duidelijke pijl in rijrichting. Geen tint: die zou het hele beeldje in één kleur vullen. */
     private fun arrow() = LocationComponentOptions.builder(context).gpsDrawable(R.drawable.puck).accuracyAlpha(0f).trackingGesturesManagement(true).build()

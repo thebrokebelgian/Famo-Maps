@@ -25,6 +25,10 @@ enum class Ride(val label: String, val glyph: Glyph, /** Kleur als de vervoerder
     BUS("Bus", Glyph.BUS, 0xB56A00, "perron"), COACH("Autocar", Glyph.BUS, 0x6F6250, "perron"), FERRY("Veer", Glyph.FERRY, 0x3B78B5, "kade"), OTHER("Rit", Glyph.BUS, 0x55606A, "perron");
 
     val onFoot: Boolean get() = this == WALK || this == BIKE
+    /** Hoe Transitous deze soort noemt in een vraag. */
+    val modes: String? get() = when (this) {
+        TRAIN -> "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN"; TRAM -> "TRAM"; METRO -> "SUBWAY"; BUS -> "BUS"; COACH -> "COACH"; FERRY -> "FERRY"; else -> null
+    }
 
     companion object {
         fun of(mode: String) = when (mode) {
@@ -75,10 +79,10 @@ class Transit {
     /** Dezelfde reis met de laatste vertragingen. */
     suspend fun refresh(j: Journey): Journey = journey(JSONObject(get("$ROOT/refresh-itinerary".toHttpUrl().newBuilder().addQueryParameter("itineraryId", j.id).addQueryParameter("language", "nl").build())))
 
-    /** Met [stop] enkel wat aan die halte zelf vertrekt. Zonder alles in de buurt, zoals de trams en bussen voor een station. */
-    suspend fun departures(at: Point, time: Instant? = null, stop: String? = null): List<Departure> = departures(get("$ROOT/stoptimes".toHttpUrl().newBuilder()
-        .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", if (stop == null) "30" else "100").addQueryParameter("language", "nl")
-        .apply { if (time != null) addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()) }.build())).let { all -> if (stop == null) all else only(all, stop, at).take(30) }
+    /** De eerste [count] vertrekken, met [ride] enkel van die soort. Met [stop] enkel wat aan die halte zelf vertrekt. Zonder alles in de buurt, zoals de trams en bussen voor een station. */
+    suspend fun departures(at: Point, stop: String? = null, ride: Ride? = null, count: Int = 40): List<Departure> = departures(get("$ROOT/stoptimes".toHttpUrl().newBuilder()
+        .addQueryParameter("center", at.text()).addQueryParameter("radius", "220").addQueryParameter("n", "${if (stop == null) count else count * 3}").addQueryParameter("language", "nl")
+        .apply { ride?.modes?.let { addQueryParameter("mode", it) } }.build())).let { all -> (if (stop == null) all else only(all, stop, at)).filter { ride == null || it.ride == ride } }
 
     private suspend fun get(url: HttpUrl): String = try { Net.patient(listOf(800, 2500)) { fetch(url) } } catch (e: RouteError) { throw e } catch (e: IOException) {
         throw RouteError(if (Net.offline(e)) "Voor openbaar vervoer heb je internet nodig." else "De reisplanner antwoordt niet. Probeer het straks opnieuw.")

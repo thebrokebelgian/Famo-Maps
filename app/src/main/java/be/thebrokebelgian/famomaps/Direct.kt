@@ -28,6 +28,8 @@ class Direct(private val perrons: Perrons, private val live: Live = Live()) {
     }
 
     suspend fun fill(list: List<Departure>): List<Departure> = list.map { d ->
+        // Over meer dan drie uur valt er nog niets live te zeggen, en elk bord is een vraag aan iRail.
+        if (d.halt.time?.isAfter(Instant.now().plusSeconds(3 * 3600)) == true) return@map d
         val train = d.ride == Ride.TRAIN
         val h = if (train && d.number != null && d.halt.station != null) perrons.fill(d.halt, d.number, false) else live.news(d.trip, train)?.fill(d.halt, false)
         if (h == null) d else d.copy(halt = h, live = true, cancelled = d.cancelled || h.skipped)

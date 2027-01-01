@@ -123,6 +123,7 @@ class FamoTest {
         assertEquals(listOf(MapStyle.CYCLE_PATHS), added(none.copy(cycle = setOf(Cycle.PATHS))))
         assertEquals(listOf("knoop-lijn", "knoop-punt", MapStyle.NODES), added(none.copy(cycle = setOf(Cycle.NODES))))
         assertEquals(listOf(Shade.ID), added(none.copy(relief = setOf(Relief.SHADE))))
+        assertEquals(listOf(MapStyle.DEPTH), added(none.copy(depth = true)))
         for (o in Ov.LINES) added(none.copy(ov = setOf(o))).let { a ->
             assertFalse("haltes niet dubbel", "poi-halte" in visible(none.copy(ov = setOf(o))))
             assertTrue(o.name, a.size >= 4 && a.all { it.startsWith("net-${o.name}-") })

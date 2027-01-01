@@ -54,8 +54,7 @@ fun LiquidToggle(
 ) {
     val isLightTheme = false
     val accentColor =
-        if (isLightTheme) Color(0xFF0279B8)
-        else Color(0xFF38BDF8)
+        be.thebrokebelgian.famomaps.accent
     val trackColor =
         if (isLightTheme) Color(0xFF787878).copy(0.2f)
         else Color(0xFF787880).copy(0.36f)

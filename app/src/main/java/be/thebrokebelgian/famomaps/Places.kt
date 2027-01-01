@@ -150,6 +150,9 @@ class Store(context: Context) {
     var spots: Pick<Venue>
         get() = Pick(prefs.getBoolean("zaken", false), parts<Venue>("zaakdelen") ?: Venue.entries.toSet())
         set(v) = prefs.edit().putBoolean("zaken", v.on).putString("zaakdelen", text(v.parts)).apply()
+    var depth: Boolean
+        get() = prefs.getBoolean("driedee", false)
+        set(v) = prefs.edit().putBoolean("driedee", v).apply()
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()

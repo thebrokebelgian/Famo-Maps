@@ -87,7 +87,7 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown)
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.spots.shown, ui.depth)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
@@ -393,6 +393,7 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         if (ui.base == BaseMap.TOPO) Parts(Relief.entries, ui.relief, { it.label }, { accent }, ui::flip)
         HorizontalDivider(color = line)
+        ToggleRow("3D-kaart", ui.depth, "Gebouwen in hoogte. Kantel met twee vingers", framed = false, leading = { LayerIcon(Glyph.CUBE, accent) }, onChange = ui::showDepth)
         ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten, fietspaden en Velo", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
         if (ui.cycle.on) {
             // Twee per rij: met drie naast elkaar passen de namen niet.
