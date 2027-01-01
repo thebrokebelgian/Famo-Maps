@@ -78,8 +78,8 @@ class TransitTest {
     @Test fun vraagBevatVoorkeuren() {
         val a = Point(51.0, 3.7); val b = Point(51.2, 4.4)
         val plain = Transit.planUrl(a, b, null, false, TransitChoice(), null)
-        assertNull("Flixbus hoort erbij", plain.queryParameter("transitModes")); assertFalse("COACH" in Transit.planUrl(a, b, null, false, TransitChoice(coaches = false), null).queryParameter("transitModes")!!); assertNull(plain.queryParameter("time")); assertEquals("51.000000,3.700000", plain.queryParameter("fromPlace"))
-        val full = Transit.planUrl(a, b, Instant.parse("2027-01-01T08:00:00Z"), true, TransitChoice(bike = true, coaches = true, slack = 5), "LATER|1")
+        assertNull("Flixbus hoort erbij", plain.queryParameter("transitModes")); Transit.planUrl(a, b, null, false, TransitChoice(skip = setOf(Ride.COACH, Ride.TRAIN)), null).queryParameter("transitModes")!!.split(",").let { m -> assertTrue("BUS" in m && "TRAM" in m && "SUBWAY" in m); assertFalse("COACH" in m || "RAIL" in m) }; assertNull(plain.queryParameter("time")); assertEquals("51.000000,3.700000", plain.queryParameter("fromPlace"))
+        val full = Transit.planUrl(a, b, Instant.parse("2027-01-01T08:00:00Z"), true, TransitChoice(bike = true, slack = 5), "LATER|1")
         assertNull(full.queryParameter("transitModes")); assertEquals("BIKE", full.queryParameter("preTransitModes")); assertEquals("5", full.queryParameter("additionalTransferTime"))
         assertEquals("true", full.queryParameter("arriveBy")); assertEquals("LATER|1", full.queryParameter("pageCursor")); assertEquals("2027-01-01T08:00:00Z", full.queryParameter("time"))
         assertEquals("2027-01-01T08:00:12Z", Transit.planUrl(a, b, Instant.parse("2027-01-01T08:00:12.123456Z"), false, TransitChoice(), null).queryParameter("time"))

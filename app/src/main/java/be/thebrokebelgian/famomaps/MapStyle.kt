@@ -11,12 +11,12 @@ enum class BaseMap(val label: String) { PLAIN("Gewoon"), TOPO("Topografisch"), S
 private class Ink(
     val ground: String, val town: String, val park: String, val wood: String, val grass: String, val water: String, val stream: String,
     val building: String, val wall: String, val casing: String, val edge: String, val minor: String, val mid: String, val big: String, val motorway: String,
-    val path: String, val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
+    /** Paden, en de vulling en rand van wandelstraten. */ val path: String, val walk: String, val walkEdge: String, val cycle: String, val rail: String, val text: String, val strong: String, val halo: String, val waterText: String, val contour: String
 )
 private val night = Ink("#23262A", "#292C30", "#27392C", "#24352A", "#2A3529", "#17304A", "#3A6E9E", "#2F3236", "#3C4045", "#17191C", "#3E3222",
-    "#444950", "#645B45", "#7C6B45", "#A67C42", "#94877A", "#A98BD6", "#8B8F94", "#D2CDC5", "#F5F2EC", "#1A1C1F", "#8DBBE8", "#B59C7C")
+    "#444950", "#645B45", "#7C6B45", "#A67C42", "#6E8294", "#3D4853", "#17191C", "#A98BD6", "#8B8F94", "#D2CDC5", "#F5F2EC", "#1A1C1F", "#8DBBE8", "#B59C7C")
 private val day = Ink("#F8F4F0", "#F1ECE7", "#D8E8C8", "#D3E3C3", "#E3EDD6", "#BFD9F2", "#A0C8F0", "#F2EAE2", "#DFDBD7", "#CFCDCA", "#E9AC77",
-    "#FFFFFF", "#FFEEAA", "#FFEEAA", "#FFCC88", "#B9A48F", "#8A63B8", "#BBBBBB", "#665544", "#333333", "#FFFFFF", "#4A86C4", "#B08D66")
+    "#FFFFFF", "#FFEEAA", "#FFEEAA", "#FFCC88", "#93A7B8", "#DDE5EC", "#B3C2CF", "#8A63B8", "#BBBBBB", "#665544", "#333333", "#FFFFFF", "#4A86C4", "#B08D66")
 
 /**
  * De volledige stijl als MapLibre-JSON. Alle bronnen wijzen naar [Tiles.HOST], zodat offline en online dezelfde kaart geven.
@@ -190,12 +190,29 @@ object MapStyle {
                 paint("line-color" to if (r.id in listOf("dienst", "straat")) ink.casing else ink.edge, "line-width" to zoom(1.4, *extra))
             }
         }
-        // Paden: fietspaden vol, voetpaden gestippeld.
+        // Alles om te wandelen is grijsblauw: straten waar je enkel te voet mag zo breed als een straat, paden als een smalle lijn. Fietspaden hebben hun eigen kleur.
         val cycle = arr("all", any("class", "path"), arr("any", any("subclass", "cycleway"), arr("==", arr("get", "bicycle"), "designated")))
         val foot = arr("all", any("class", "path"), arr("!", arr("in", arr("get", "subclass"), arr("literal", arr("cycleway")))))
-        out += layer("pad", "line", Layer.BASE.id, "transportation", foot, if (topo) 11.0 else 13.5) {
-            layout("line-join" to "round")
-            paint("line-color" to ink.path, "line-width" to zoom(1.3, 11 to .7, 14 to 1.2, 18 to 3.5), "line-dasharray" to arr(3, 2))
+        val plaza = any("subclass", "pedestrian")
+        val trail = arr("all", foot, arr("!", plaza))
+        val from = if (topo) 11.0 else 13.5
+        if (!satellite) {
+            out += layer("wandelstraat-rand", "line", Layer.BASE.id, "transportation", arr("all", foot, plaza), 13.0) {
+                layout("line-cap" to "round", "line-join" to "round")
+                paint("line-color" to ink.walkEdge, "line-width" to zoom(1.4, 13 to 1.4, 14 to 3.6, 16 to 8.6, 18 to 19.0))
+            }
+            out += layer("pad-rand", "line", Layer.BASE.id, "transportation", trail, from) {
+                layout("line-cap" to "round", "line-join" to "round")
+                paint("line-color" to ink.halo, "line-width" to zoom(1.3, 11 to 1.3, 13 to 1.6, 15 to 2.8, 18 to 6.5), "line-opacity" to .8)
+            }
+        }
+        out += layer("pad", "line", Layer.BASE.id, "transportation", if (satellite) foot else trail, from) {
+            layout("line-cap" to "round", "line-join" to "round")
+            paint("line-color" to if (satellite) "#DDE5EC" else ink.path, "line-width" to zoom(1.3, 11 to .6, 13 to .8, 15 to 1.5, 18 to 4.0), "line-opacity" to if (satellite) .6 else 1.0)
+        }
+        if (!satellite) out += layer("wandelstraat", "line", Layer.BASE.id, "transportation", arr("all", foot, plaza), 13.0) {
+            layout("line-cap" to "round", "line-join" to "round")
+            paint("line-color" to ink.walk, "line-width" to zoom(1.4, 13 to .8, 14 to 2.4, 16 to 7.0, 18 to 17.0))
         }
         roads.forEach { r ->
             out += layer(r.id, "line", Layer.BASE.id, "transportation", any("class", r.classes), r.min) {

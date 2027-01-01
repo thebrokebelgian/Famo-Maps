@@ -160,8 +160,9 @@ class Store(context: Context) {
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()
     var transit: TransitChoice
-        get() = TransitChoice(prefs.getBoolean("ov-fiets", false), prefs.getBoolean("ov-autocar", true), prefs.getInt("ov-speling", 0))
-        set(v) = prefs.edit().putBoolean("ov-fiets", v.bike).putBoolean("ov-autocar", v.coaches).putInt("ov-speling", v.slack).apply()
+        // Tot versie 0.14 kon je enkel autocars uitsluiten.
+        get() = TransitChoice(prefs.getBoolean("ov-fiets", false), parts<Ride>("ov-zonder") ?: if (prefs.getBoolean("ov-autocar", true)) emptySet() else setOf(Ride.COACH), prefs.getInt("ov-speling", 0))
+        set(v) = prefs.edit().putBoolean("ov-fiets", v.bike).putString("ov-zonder", text(v.skip)).remove("ov-autocar").putInt("ov-speling", v.slack).apply()
 
     /** Laatste beeld van de kaart: breedte, lengte en zoom. Eerste keer: heel België. */
     var view: Triple<Double, Double, Double>

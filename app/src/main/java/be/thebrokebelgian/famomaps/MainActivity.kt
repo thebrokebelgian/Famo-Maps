@@ -235,7 +235,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
                 val all = (if (before) page.list + p.journeys else p.journeys + page.list).distinctBy { j -> j.start to j.rides.map { it.trip } }.sortedBy { if (p.arrive) it.end else it.start }
                 p.copy(busy = false, journeys = all, journey = if (cursor == null) (if (p.arrive) all.lastIndex.coerceAtLeast(0) else 0) else all.indexOfFirst { j -> page.list.any { it === j } }.coerceAtLeast(0),
                     earlier = if (cursor == null || before) page.earlier else p.earlier, later = if (cursor == null || !before) page.later else p.later,
-                    error = if (all.isEmpty()) "Geen reis gevonden rond dit uur. Probeer een ander moment." else null)
+                    error = if (all.isEmpty()) "Geen reis gevonden rond dit uur. " + (if (choice.skip.isEmpty()) "Probeer een ander moment." else "Je sluit vervoersmiddelen uit; kijk bij de voorkeuren.") else null)
             }
             drawPlan()
         } catch (e: IOException) { plan = plan?.copy(busy = false, error = if (plan?.journeys?.isEmpty() == true) e.message else null); if (cursor != null) say(e.message ?: "Dat lukt nu niet.") }

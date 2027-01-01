@@ -1,6 +1,7 @@
 package be.thebrokebelgian.famomaps
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -61,7 +62,7 @@ fun TransitBar(ui: Ui, plan: Plan) {
         Chip(Glyph.CLOCK, plan.time?.local()?.let { (if (plan.arrive) "Aankomst " else "") + (if (it.toLocalDate() == LocalDate.now()) "" else day(it.toLocalDate()).lowercase() + " ") + plan.time.clock() } ?: "Vertrek nu", Modifier.weight(1f)) {
             overlay.show { TimeModal(plan.time, plan.arrive, overlay::close) { t, arrive -> overlay.close(); ui.at(t, arrive) } }
         }
-        Chip(if (c.bike) Glyph.BIKE else Glyph.GEAR, if (c.bike) "Met de fiets" else "Voorkeuren", Modifier.weight(1f)) { overlay.show { PreferModal(ui, overlay::close) } }
+        Chip(if (c.bike) Glyph.BIKE else Glyph.GEAR, if (c.skip.isNotEmpty()) "Zonder " + TransitChoice.MODES.keys.filter { it in c.skip }.joinToString(", ") { it.label.lowercase() } else if (c.bike) "Met de fiets" else "Voorkeuren", Modifier.weight(1f)) { overlay.show { PreferModal(ui, overlay::close) } }
     }
 }
 
@@ -283,7 +284,22 @@ private fun PreferModal(ui: Ui, onClose: () -> Unit) {
     val done = { onClose(); ui.prefer(c) }
     LiquidModal("Voorkeuren", done, dismiss = "Klaar") {
         ToggleRow("Met de fiets naar de halte", c.bike, "Je laat hem daar staan", framed = false) { c = c.copy(bike = it) }
-        ToggleRow("Ook autocars", c.coaches, "Flixbus en BlaBlaCar Bus", framed = false) { c = c.copy(coaches = it) }
+        Text("Uitsluiten", style = MaterialTheme.typography.bodyLarge)
+        TransitChoice.MODES.keys.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { r ->
+                    val off = r in c.skip
+                    // Alles uitsluiten laat niets over om mee te reizen: het laatste blijft.
+                    val last = !off && c.skip.size == TransitChoice.MODES.size - 1
+                    Row(Modifier.weight(1f).field().then(if (off) Modifier.background(MaterialTheme.colorScheme.error.copy(alpha = .16f)) else Modifier)
+                        .toggleable(off, enabled = !last, role = Role.Checkbox) { c = c.copy(skip = if (off) c.skip - r else c.skip + r) }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(if (off) Glyph.CLOSE else r.glyph, 20.dp, if (off) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Text(r.label, style = MaterialTheme.typography.labelLarge.copy(textDecoration = if (off) TextDecoration.LineThrough else null), maxLines = 1)
+                    }
+                }
+            }
+        }
+        Detail("Autocar is Flixbus, BlaBlaCar Bus en dergelijke.")
         Text("Extra tijd om over te stappen", style = MaterialTheme.typography.bodyLarge)
         Choice(listOf("Geen", "5 min", "10 min"), when (c.slack) { 0 -> "Geen"; 5 -> "5 min"; else -> "10 min" }) { c = c.copy(slack = when (it) { "Geen" -> 0; "5 min" -> 5; else -> 10 }) }
     }

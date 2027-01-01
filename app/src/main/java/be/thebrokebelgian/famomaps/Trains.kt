@@ -181,7 +181,11 @@ class TrainFeed {
             val url = "$ROOT/stoptimes".toHttpUrl().newBuilder().addQueryParameter("center", "%.5f,%.5f".format(Locale.ROOT, s.at.lat, s.at.lon)).addQueryParameter("radius", "350").addQueryParameter("n", "40")
                 .addQueryParameter("time", time.plusSeconds(if (last) 300 else -300).truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("mode", Ride.TRAIN.modes!!).addQueryParameter("language", "nl")
                 .apply { if (last) { addQueryParameter("arriveBy", "true"); addQueryParameter("direction", "EARLIER") } }.build()
-            try { Transit.trackOf(withContext(Dispatchers.Default) { Transit.departures(get(url), merge = false) }, number, time)?.let { out[i] = it } } catch (_: IOException) { } catch (_: org.json.JSONException) { }
+            try {
+                val board = withContext(Dispatchers.Default) { Transit.departures(get(url), merge = false) }
+                android.util.Log.i("FamoSpoor", "${s.name}: ${board.size} op het bord, ${board.filter { it.number == number }.map { "${it.line} ${it.halt.planned} ${it.halt.track}" }}")
+                Transit.trackOf(board, number, time)?.let { out[i] = it }
+            } catch (e: IOException) { android.util.Log.w("FamoSpoor", "${s.name}: $e") } catch (e: JSONException) { android.util.Log.w("FamoSpoor", "${s.name}: $e") }
         }
         return out
     }

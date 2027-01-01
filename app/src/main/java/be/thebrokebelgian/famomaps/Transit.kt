@@ -67,7 +67,12 @@ class Journeys(val list: List<Journey>, val earlier: String?, val later: String?
 data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null)
 
 /** Voorkeuren voor het openbaar vervoer. [slack] is extra overstaptijd in minuten. */
-data class TransitChoice(val bike: Boolean = false, val coaches: Boolean = true, val slack: Int = 0)
+data class TransitChoice(val bike: Boolean = false, /** Waar je niet mee wil reizen. */ val skip: Set<Ride> = emptySet(), val slack: Int = 0) {
+    companion object {
+        /** Wat je kan uitsluiten, met hoe Transitous het noemt als we een reis vragen. */
+        val MODES = linkedMapOf(Ride.TRAIN to "RAIL", Ride.BUS to "BUS", Ride.COACH to "COACH", Ride.TRAM to "TRAM", Ride.METRO to "SUBWAY", Ride.FERRY to "FERRY")
+    }
+}
 
 /** Reisplanner van Transitous: dienstregelingen en vertragingen van heel Europa, gratis en zonder winstoogmerk. */
 class Transit {
@@ -75,6 +80,8 @@ class Transit {
 
     suspend fun plan(from: Point, to: Point, time: Instant?, arrive: Boolean, choice: TransitChoice, cursor: String? = null): Journeys =
         get(planUrl(from, to, time, arrive, choice, cursor)).let { withContext(Dispatchers.Default) { page(it) } }
+            // Noemt een vervoerder zijn autocar een bus, dan valt die hier alsnog weg.
+            .let { p -> if (choice.skip.isEmpty()) p else Journeys(p.list.filter { j -> j.rides.none { excluded(it, choice.skip) } }, p.earlier, p.later) }
 
     /** Dezelfde reis met de laatste vertragingen. */
     suspend fun refresh(j: Journey): Journey = journey(JSONObject(get("$ROOT/refresh-itinerary".toHttpUrl().newBuilder().addQueryParameter("itineraryId", j.id).addQueryParameter("language", "nl").build())))
@@ -99,15 +106,15 @@ class Transit {
     companion object {
         private const val ROOT = "https://api.transitous.org/api/v6"
         private fun Point.text() = "%.6f,%.6f".format(Locale.ROOT, lat, lon)
-        /** Alles behalve autocars zoals Flixbus, voor wie die liever niet ziet. */
-        private const val WITHOUT_COACHES = "RAIL,TRAM,SUBWAY,BUS,FERRY,FUNICULAR,AERIAL_LIFT,OTHER"
+        private val COACHES = Regex("flix|blabla|eurolines|regiojet", RegexOption.IGNORE_CASE)
+        fun excluded(l: Leg, skip: Set<Ride>): Boolean = (if (l.ride == Ride.BUS && COACHES.containsMatchIn(l.company.orEmpty())) Ride.COACH else l.ride) in skip
 
         fun planUrl(from: Point, to: Point, time: Instant?, arrive: Boolean, choice: TransitChoice, cursor: String?): HttpUrl = "$ROOT/plan".toHttpUrl().newBuilder().apply {
             addQueryParameter("fromPlace", from.text()); addQueryParameter("toPlace", to.text())
             addQueryParameter("language", "nl")
             addQueryParameter("maxPreTransitTime", "1500"); addQueryParameter("maxPostTransitTime", "1500")
             if (choice.bike) addQueryParameter("preTransitModes", "BIKE")
-            if (!choice.coaches) addQueryParameter("transitModes", WITHOUT_COACHES)
+            if (choice.skip.isNotEmpty()) addQueryParameter("transitModes", (TransitChoice.MODES.filterKeys { it !in choice.skip }.values + listOf("FUNICULAR", "AERIAL_LIFT", "OTHER")).joinToString(","))
             if (choice.slack > 0) addQueryParameter("additionalTransferTime", "${choice.slack}")
             // Transitous leest fracties van seconden verkeerd en zoekt dan dagen te vroeg.
             if (time != null) addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString())
