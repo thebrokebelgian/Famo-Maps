@@ -55,14 +55,13 @@ print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")
 adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
 # rit <naam> <vermijden> <van lon> <van lat> <naar>
-rit() { sed "s/<map>/<map><string name=\"vervoer\">CAR<\/string><string name=\"vermijden\">$2<\/string><boolean name=\"reviews\" value=\"false\" \/>/" tools/proef.xml > /tmp/auto.xml; plaats $3 $4
+rit() { sed "s/<map>/<map><string name=\"vervoer\">CAR<\/string><string name=\"vermijden\">$2<\/string><boolean name=\"reviews\" value=\"false\" \/>/" tools/proef.xml > /tmp/auto.xml; sleep 70; (for _ in $(seq 60); do "$ANDROID_HOME/platform-tools/adb" emu geo fix $3 $4 >/dev/null; sleep 1; done) &
   begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text "$5"; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 45; foto "$1"; leeft "$1"; }
-rit gewoon "" 4.2850 50.8850 Etterbeek%sstation
-rit zonderlez LEZ 4.2400 50.9000 Tervuren
-rit zondersnelweg HIGHWAYS 3.7216 51.0533 Aalst
-rit zondertol TOLLS 3.0586 50.6366 Reims
-tikop Start; sleep 8; foto gestart; adb shell input keyevent 4; sleep 4; foto terug; leeft "terugknop"
-begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text Aalst; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 30; adb shell input tap $((215*W/430)) 10 >/dev/null; deel "tolwegen"; sleep 3; foto venster
+rit tol0 "" 4.0317 49.2583 Troyes
+rit tol1 TOLLS 4.0317 49.2583 Troyes
+rit lez0 "" 4.4700 50.8600 Dilbeek
+rit lez1 LEZ 4.4700 50.8600 Dilbeek
+rit veer FERRIES 4.4700 50.8600 Dover
 adb logcat -d -v brief | grep -E "FamoVerkeer|FamoRoute|FamoGoogle" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
