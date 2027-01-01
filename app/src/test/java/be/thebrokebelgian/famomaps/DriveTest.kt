@@ -52,6 +52,26 @@ class DriveTest {
         assertFalse(JSONObject(Drive.question(at(0.0, 0.0), at(0.0, 900.0), null, emptyList())).has("exclude_locations"))
     }
 
+    @Test fun vermijden() {
+        fun auto(hard: Boolean, vararg a: Avoid) = JSONObject(Drive.question(at(0.0, 0.0), at(0.0, 900.0), null, emptyList(), skip = a.toSet(), hard = hard)).optJSONObject("costing_options")?.getJSONObject("auto")
+        assertNull(auto(true)); assertNull("zones kent de server niet", auto(true, Avoid.LEZ))
+        val o = auto(true, Avoid.TOLLS, Avoid.FERRIES)!!
+        assertEquals(0, o.getInt("use_tolls")); assertEquals(0, o.getInt("use_ferry")); assertTrue(o.getBoolean("exclude_tolls")); assertFalse(o.has("use_highways"))
+        assertFalse(auto(false, Avoid.HIGHWAYS)!!.has("exclude_highways"))
+    }
+
+    @Test fun lageEmissiezone() {
+        fun ring(w: Double, s: Double, e: Double, n: Double) = listOf(at(w, s), at(e, s), at(e, n), at(w, n)).joinToString(",", "[", "]") { "${it.lat},${it.lon}" }
+        // Zone A ligt op de stadsweg naar de snelweg, met een gat; zone B ligt enkel over de snelweg.
+        val zones = Zones.read("""[["A",[${ring(-200.0, 300.0, 200.0, 800.0)},${ring(-50.0, 350.0, -20.0, 400.0)}]],["B",[${ring(3000.0, 900.0, 5000.0, 1100.0)}]]]""")
+        assertEquals(listOf("A"), zones.at(at(0.0, 500.0)).map { it.name }); assertTrue(zones.at(at(-30.0, 370.0)).isEmpty()); assertTrue(zones.at(at(0.0, 900.0)).isEmpty())
+        val square = ring(0.0, 0.0, 9.0, 9.0)
+        assertEquals(listOf("Milieuzone Utrecht", "Umweltzone Berlin", ""), Zones.read("""[["Milieuzone Delft",[$square]],["Milieuzone Utrecht",[$square]],["Milieuzone Amsterdam brom- en snorfietsen",[$square]],["LKW-Fahrverbot Stuttgart",[$square]],["Umweltzone Berlin",[$square]],["",[$square]]]""").all.map { it.name })
+        val r = Drive.parse(answer())[0]; val v = zones.visits(r)
+        assertEquals(listOf("A"), v.map { it.zone.name }); assertEquals(300.0, v[0].from, 30.0); assertEquals(800.0, v[0].to, 30.0)
+        val shut = Zones.block(r, v[0]); assertEquals(2, shut.size); assertTrue(shut.all { it in zones.all[0] })
+    }
+
     @Test fun zegtAfrittenOpTijd() {
         val g = Guide(Drive.parse(answer())[0]); val said = ArrayList<String>(); var t = 0L
         fun go(p: Point, v: Float) { t += 1000; g.update(p, 5f, v, t).say?.let(said::add) }

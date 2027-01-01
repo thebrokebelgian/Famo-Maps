@@ -16,11 +16,17 @@ data class Lane(val side: Side, val good: Boolean)
 object Drive {
     const val URL = "https://valhalla1.openstreetmap.de/route"
 
-    /** [avoid]: plekken op afgesloten wegen. [others]: hoeveel andere routes erbij mogen. */
-    fun question(from: Point, to: Point, heading: Int?, avoid: List<Point>, others: Int = 2): String {
+    /** [avoid]: plekken op afgesloten wegen. [others]: hoeveel andere routes erbij mogen. Met [hard] liever geen route dan één over een weg die je wil vermijden; niet elke server staat dat toe. */
+    fun question(from: Point, to: Point, heading: Int?, avoid: List<Point>, others: Int = 2, skip: Set<Avoid> = emptySet(), hard: Boolean = false): String {
         fun place(p: Point) = JSONObject().put("lat", p.lat).put("lon", p.lon)
         return JSONObject().put("locations", JSONArray().put(place(from).apply { if (heading != null) put("heading", heading).put("heading_tolerance", 60) }).put(place(to)))
             .put("costing", "auto").put("units", "kilometers").put("language", "nl-NL").put("turn_lanes", true).put("alternates", others)
+            .apply {
+                val auto = JSONObject()
+                mapOf(Avoid.HIGHWAYS to ("use_highways" to "exclude_highways"), Avoid.TOLLS to ("use_tolls" to "exclude_tolls"), Avoid.FERRIES to ("use_ferry" to "exclude_ferries"))
+                    .forEach { (what, keys) -> if (what in skip) { auto.put(keys.first, 0); if (hard) auto.put(keys.second, true) } }
+                if (auto.length() > 0) put("costing_options", JSONObject().put("auto", auto))
+            }
             .apply { if (avoid.isNotEmpty()) put("exclude_locations", JSONArray(avoid.map(::place))) }.toString()
     }
 
@@ -49,6 +55,7 @@ object Drive {
         val via = roads.filterValues { it > total * .12 }.entries.sortedByDescending { it.value }.take(2).map { it.key }.let { top -> roads.keys.filter { it in top } }
         return Route(points, FloatArray(points.size), turns, 0, trip.getJSONObject("summary").optDouble("time", 0.0).toInt(), flavour, emptyMap(), 0, 0)
             .paced(paces, via.joinToString(" en ").ifEmpty { null })
+            .using(trip.getJSONObject("summary").let { s -> setOfNotNull(Avoid.HIGHWAYS.takeIf { s.optBoolean("has_highway") }, Avoid.TOLLS.takeIf { s.optBoolean("has_toll") }, Avoid.FERRIES.takeIf { s.optBoolean("has_ferry") }) })
     }
 
     private fun turn(m: JSONObject, index: Int, along: DoubleArray): Turn? {

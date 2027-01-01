@@ -252,6 +252,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun pick(i: Int) { plan = plan?.copy(journey = i); drawPlan() }
     fun at(time: java.time.Instant?, arrive: Boolean) { plan?.let { change(it.copy(time = time, arrive = arrive && time != null)) } }
     fun prefer(c: TransitChoice) { if (c == choice) return; choice = c; store.transit = c; plan?.takeIf { it.travel == Travel.TRANSIT }?.let(::change) }
+    var avoid by mutableStateOf(store.avoid); private set
+    fun avoid(v: Set<Avoid>) { if (v == avoid) return; avoid = v; store.avoid = v; plan?.takeIf { it.travel == Travel.CAR }?.let(::change) }
     fun openJourney(j: Journey) {
         journey = j
         viewModelScope.launch { direct.fill(j).let { full -> if (journey === j) swap(j, full) } }

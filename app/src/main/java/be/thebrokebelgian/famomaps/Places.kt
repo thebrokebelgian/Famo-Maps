@@ -153,6 +153,9 @@ class Store(context: Context) {
     var depth: Boolean
         get() = prefs.getBoolean("driedee", false)
         set(v) = prefs.edit().putBoolean("driedee", v).apply()
+    var avoid: Set<Avoid>
+        get() = parts<Avoid>("vermijden") ?: emptySet()
+        set(v) = prefs.edit().putString("vermijden", text(v)).apply()
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()

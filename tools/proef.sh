@@ -52,14 +52,17 @@ import re,sys
 m=[x for x in re.findall(r"<node[^>]*>",sys.stdin.read()) if sys.argv[1] in x]
 b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[0]) if m else None
 print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
-begin tools/proef.xml; tik 215 85; sleep 3; adb shell input text Gent-Sint-Pieters; sleep 7; tik 215 165; sleep 6; tikop Vertrektijden; sleep 16; foto bord
-tik 215 350; sleep 16; foto rit; adb shell input keyevent 4; sleep 2; foto terug; tik 215 350; sleep 14; tikop "Op de kaart"; sleep 10; foto kaart; leeft "rit"
 adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
-sed 's/<map>/<map><string name="vervoer">CAR<\/string><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/auto.xml
-plaats 3.7216 51.0533
-begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text Gent-Sint-Pieters; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 30; tikop Start; sleep 6; plaats 3.7216 51.0533; sleep 4
-tikop Kaartlagen; sleep 3; foto lagen; tikop "Satelliet"; sleep 2; tikop "3D-kaart"; sleep 2; tikop Klaar; plaats 3.7216 51.0533; sleep 8; foto rijden; leeft "lagen tijdens navigatie"
+# rit <naam> <vermijden> <van lon> <van lat> <naar>
+rit() { sed "s/<map>/<map><string name=\"vervoer\">CAR<\/string><string name=\"vermijden\">$2<\/string><boolean name=\"reviews\" value=\"false\" \/>/" tools/proef.xml > /tmp/auto.xml; plaats $3 $4
+  begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text "$5"; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 45; foto "$1"; leeft "$1"; }
+rit gewoon "" 4.2850 50.8850 Etterbeek%sstation
+rit zonderlez LEZ 4.2400 50.9000 Tervuren
+rit zondersnelweg HIGHWAYS 3.7216 51.0533 Aalst
+rit zondertol TOLLS 3.0586 50.6366 Reims
+tikop Start; sleep 8; foto gestart; adb shell input keyevent 4; sleep 4; foto terug; leeft "terugknop"
+begin /tmp/auto.xml; tik 215 85; sleep 3; adb shell input text Aalst; sleep 7; tik 215 165; sleep 6; tikop Route; sleep 30; adb shell input tap $((215*W/430)) 10 >/dev/null; deel "tolwegen"; sleep 3; foto venster
 adb logcat -d -v brief | grep -E "FamoVerkeer|FamoRoute|FamoGoogle" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90

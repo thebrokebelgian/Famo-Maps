@@ -144,6 +144,7 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
             }
         }
         if (plan.travel == Travel.TRANSIT) TransitBar(ui, plan)
+        if (plan.travel == Travel.CAR) AvoidBar(ui)
         when {
             plan.to == null && plan.picked == null -> Text(if (plan.travel == Travel.BIKE) "Kies waar je naartoe wil, hou je vinger op de kaart, of tik op knooppunten." else "Kies waar je naartoe wil, of hou je vinger op de kaart.", Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             plan.error != null -> Text(plan.error, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
@@ -153,6 +154,7 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
             }
             else -> plan.routes.forEach { (f, r) -> RouteRow(f, r, plan.roads[f], plan.chosen == f) { ui.flavour(f) } }
         }
+        if (plan.travel == Travel.CAR && route != null) RoadNotes(route, ui.avoid)
         if (plan.travel == Travel.CAR && route != null) TrafficNotes(route, plan.roads[plan.chosen], plan.busy)
         if (plan.chosen == Flavour.BIKE_NODES && route != null) NodeStrip(ui, plan, route)
         if (route != null) {
@@ -242,6 +244,40 @@ private fun RouteRow(f: Flavour, r: Route, roads: RoadState?, on: Boolean, onCli
             }
         }
         Text(minutes(r.seconds + (roads?.delay() ?: 0)), style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun AvoidBar(ui: Ui) {
+    val overlay = LocalOverlay.current
+    Row(Modifier.fillMaxWidth().field().clickable(role = Role.Button) { overlay.show { AvoidModal(ui, overlay::close) } }.heightIn(min = 44.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Glyph.GEAR, 18.dp)
+        Text(if (ui.avoid.isEmpty()) "Wegen vermijden" else "Zonder " + Avoid.entries.filter { it in ui.avoid }.joinToString(", ") { it.label.lowercase() }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Glyph.NEXT, 16.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AvoidModal(ui: Ui, onClose: () -> Unit) {
+    // Pas rekenen als het venster dichtgaat, niet bij elke tik.
+    var v by remember { mutableStateOf(ui.avoid) }
+    val done = { onClose(); ui.avoid(v) }
+    LiquidModal("Vermijden", done, dismiss = "Klaar") {
+        Avoid.entries.forEach { a -> ToggleRow(a.label, a in v, a.detail, framed = false) { on -> v = if (on) v + a else v - a } }
+        Detail("De app weet niet of jouw auto een zone in mag. De grenzen komen uit OpenStreetMap.")
+    }
+}
+
+/** Waar de gekozen route toch over gaat. Wat je wilde vermijden en niet kan, staat er als waarschuwing bij. */
+@Composable
+private fun RoadNotes(route: Route, avoid: Set<Avoid>) {
+    val zones = route.zones.map { it.ifEmpty { "een zone zonder naam" } }
+    Avoid.entries.filter { it in route.uses && (it in avoid || it != Avoid.HIGHWAYS) }.forEach { a ->
+        val text = if (a == Avoid.LEZ) "Door ${zones.joinToString(", ")}" else "Met ${a.one}"
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (a in avoid) Glyph.WARN else Glyph.INFO, 18.dp, if (a in avoid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            Detail(text + if (a in avoid) ". Hier vond de app geen route zonder." else "", MaterialTheme.colorScheme.onSurface)
+        }
     }
 }
 

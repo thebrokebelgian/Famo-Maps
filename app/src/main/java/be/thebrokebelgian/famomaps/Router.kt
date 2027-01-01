@@ -76,19 +76,52 @@ class Router(private val context: Context, private val tiles: Tiles) {
     private val wheel = Mutex()
     private var asked = 0L
 
-    /** Autoroutes, de snelste zonder files eerst. [avoid]: plekken waar de weg dicht is. De server vraagt hoogstens één vraag per seconde. */
+    private var areas: Zones? = null
+    private suspend fun zones(): Zones = areas ?: withContext(Dispatchers.IO) { try { Zones.read(context.assets.open("lez.json").bufferedReader().use { it.readText() }) } catch (_: IOException) { Zones(emptyList()) } }.also { areas = it }
+
+    /**
+     * Autoroutes, de snelste zonder files eerst. [avoid]: plekken waar de weg dicht is. Wat je in de app koos om te vermijden, telt altijd mee.
+     * Lukt dat niet, dan komt er toch een route, met erbij waarover ze gaat.
+     */
     suspend fun drive(from: Point, to: Point, heading: Int? = null, avoid: List<Point> = emptyList()): List<Route> = wheel.withLock {
         if (Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
-        val request = Request.Builder().url(Drive.URL).header("User-Agent", Tiles.AGENT).post(Drive.question(from, to, heading, avoid.take(20)).toRequestBody("application/json".toMediaType())).build()
+        val skip = Store(context).avoid
+        val hard = (skip - Avoid.LEZ).isNotEmpty()
+        suspend fun routes(shut: List<Point>): List<Route> = (if (hard) try { ask(Drive.question(from, to, heading, shut, skip = skip, hard = true)) } catch (_: RouteError) { null } else null) ?: ask(Drive.question(from, to, heading, shut, skip = skip))
+        val zones = zones()
+        suspend fun visits(all: List<Route>) = withContext(Dispatchers.Default) { all.map { r -> zones.visits(r).also { v -> r.using(r.uses + setOfNotNull(Avoid.LEZ.takeIf { v.isNotEmpty() }), v.map { it.zone.name }.distinct()) } } }
+        var all = routes(avoid.take(20))
+        var seen = visits(all)
+        if (Avoid.LEZ !in skip) return@withLock all
+        // Vertrek je in een zone of moet je er zijn, dan valt die niet te vermijden.
+        val own = withContext(Dispatchers.Default) { zones.at(from) + zones.at(to) }
+        fun crossing(v: List<Zones.Visit>) = v.filter { it.zone !in own }
+        val shut = ArrayList(avoid.take(8))
+        repeat(4) {
+            val clean = all.filterIndexed { i, _ -> crossing(seen[i]).isEmpty() }
+            if (clean.isNotEmpty()) return@withLock clean
+            if (shut.size >= 48) return@withLock all
+            // De server kent onze zones niet: we sluiten de wegen waarlangs hij erdoor wilde, en vragen het opnieuw.
+            val more = all.indices.flatMap { i -> crossing(seen[i]).flatMap { Zones.block(all[i], it) } }.filter { p -> shut.none { Geo.metres(it, p) < 60 } }
+            shut += more.take(48 - shut.size)
+            val next = try { routes(shut) } catch (_: RouteError) { return@withLock all }
+            all = next; seen = visits(next)
+        }
+        all.filterIndexed { i, _ -> crossing(seen[i]).isEmpty() }.ifEmpty { all }
+    }
+
+    private suspend fun ask(question: String): List<Route> {
+        val request = Request.Builder().url(Drive.URL).header("User-Agent", Tiles.AGENT).post(question.toRequestBody("application/json".toMediaType())).build()
         try {
             val json = withTimeoutOrNull(45_000) { Net.patient(listOf(1500, 4000)) {
                 delay((1100 - (System.currentTimeMillis() - asked)).coerceIn(0, 1100)); asked = System.currentTimeMillis()
                 runInterruptible(Dispatchers.IO) { quick.newCall(request).execute().use { r ->
                     val text = r.body!!.string()
+                    if (r.code == 400) android.util.Log.w("FamoRoute", text.take(200))
                     if (r.isSuccessful) text else if (r.code == 400) throw RouteError("Geen route met de auto gevonden tussen deze twee punten.") else throw BusyError("HTTP ${r.code}")
                 } }
             } } ?: throw BusyError("Geen antwoord binnen 45 seconden")
-            withContext(Dispatchers.Default) { try { Drive.parse(json) } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
+            return withContext(Dispatchers.Default) { try { Drive.parse(json) } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
         } catch (e: RouteError) { throw e } catch (e: IOException) {
             android.util.Log.w("FamoRoute", e.toString())
             throw RouteError(if (Net.offline(e)) "Voor autoroutes heb je internet nodig." else "De routeserver heeft het te druk. Probeer het zo dadelijk opnieuw.")

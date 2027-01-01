@@ -61,6 +61,10 @@ class Route(val points: List<Point>, val heights: FloatArray, val turns: List<Tu
     var paces: List<Pace> = emptyList(); private set
     var via: String? = null; private set
     fun paced(p: List<Pace>, road: String?) = apply { paces = p; via = road }
+    /** Waarover de autoroute gaat, en door welke lage-emissiezones. */
+    var uses: Set<Avoid> = emptySet(); private set
+    var zones: List<String> = emptyList(); private set
+    fun using(what: Set<Avoid>, through: List<String> = zones) = apply { uses = what; zones = through }
     /** Rijtijd van [along] tot het einde, zonder files. Een snelweg gaat vlugger dan de straten erna. */
     fun secondsFrom(along: Double): Int = if (length <= 0) 0 else if (paces.isEmpty()) (seconds * (length - along).coerceAtLeast(0.0) / length).toInt()
         else paces.sumOf { p -> if (p.to <= along) 0.0 else p.seconds * (p.to - maxOf(along, p.from)) / (p.to - p.from) }.toInt()
