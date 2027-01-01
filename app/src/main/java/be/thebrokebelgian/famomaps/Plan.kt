@@ -271,7 +271,7 @@ private fun AvoidModal(ui: Ui, onClose: () -> Unit) {
 /** Waar de gekozen route toch over gaat. Wat je wilde vermijden en niet kan, staat er als waarschuwing bij. */
 @Composable
 private fun RoadNotes(route: Route, avoid: Set<Avoid>) {
-    val zones = route.zones.map { it.ifEmpty { "een zone zonder naam" } }
+    val zones = route.zones.map { it.ifEmpty { "een lage-emissiezone" } }
     Avoid.entries.filter { it in route.uses && (it in avoid || it != Avoid.HIGHWAYS) }.forEach { a ->
         val text = if (a == Avoid.LEZ) "Door ${zones.joinToString(", ")}" else "Met ${a.one}"
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
