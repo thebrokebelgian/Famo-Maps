@@ -520,7 +520,8 @@ fun VoiceCard(ui: Ui) {
         when (val state = Speaker.state) {
             is Flemish.Ready -> {
                 val current = ui.voice?.takeIf { it in state.voices } ?: state.voices.first()
-                if (state.voices.size > 1) state.voices.take(6).withIndex().chunked(3).forEach { row ->
+                // Elke rij vult de volle breedte; vier stemmen staan mooier als twee keer twee.
+                if (state.voices.size > 1) state.voices.take(6).withIndex().chunked(if (state.voices.size in listOf(2, 4)) 2 else 3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (i, name) ->
                             val on = name == current
@@ -528,7 +529,6 @@ fun VoiceCard(ui: Ui) {
                                 Text("Stem ${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (on) onAccent else MaterialTheme.colorScheme.onSurface)
                             }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 FormButton("Beluister", Modifier.fillMaxWidth()) { sample() }
