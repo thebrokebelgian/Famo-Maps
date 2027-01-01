@@ -8,7 +8,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem zegt welk nummer je volgt. Werkt offline.
 - **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
-- **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden; niemand deelt gps-posities. Zoek een trein op nummer en laat de kaart meerijden.
+- **Rijdende treinen** op de kaart, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
 - **Spoorweglaag** bovenop elke kaart: infrastructuur, snelheid, elektrificatie en seinen, voor België, Nederland, Luxemburg, Duitsland en Frankrijk. Zit volledig in de app en werkt dus altijd offline.
 - **Zoeken** naar plaatsen, adressen en haltes. Met de spoorlaag aan ook op spoorafkorting, zoals `FGSP`.
 - **Bewaarde plekken** en je eigen positie volgen.

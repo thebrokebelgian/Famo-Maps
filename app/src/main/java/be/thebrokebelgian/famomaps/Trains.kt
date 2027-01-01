@@ -42,7 +42,7 @@ data class Stop(val name: String, val at: Point, val arrival: Instant?, val depa
 data class Spot(val at: Point, val bearing: Double, val moving: Boolean, val next: Int, val speed: Int, /** Meter langs het traject. */ val along: Double)
 
 /**
- * Een trein met zijn haltes en sporen. Niemand deelt gps-posities van treinen; de plaats wordt berekend uit de tijden,
+ * Een trein met zijn haltes en sporen. De plaats wordt berekend uit de tijden,
  * met vertraging als die gekend is: optrekken, rijden en remmen tussen twee haltes.
  */
 class Train(val id: String, val line: String, val kind: TrainKind, val towards: String?, val company: String?, val stops: List<Stop>, val path: List<Point>,

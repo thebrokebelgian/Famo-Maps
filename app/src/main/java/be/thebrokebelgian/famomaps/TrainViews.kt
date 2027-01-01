@@ -106,7 +106,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
             Detail(if (t.fixed) "Tijden zoals GoVolta ze op 31 december 2026 publiceerde. Ze kunnen intussen gewijzigd zijn." else "Tijden en sporen van vandaag komen uit de open data van de Nederlandse spoorwegen, via Transitous.")
             Detail(if (t.live) "In Antwerpen en Gent komen spoor en vertraging van iRail. Voor Frankrijk en Duitsland rekenen we de laatst gekende vertraging door." else "Er is nu geen live vertraging bekend voor deze trein.")
             FormButton("Nakijken op govolta.nl", Modifier.fillMaxWidth()) { links.openUri(GoVolta.PAGE) }
-        } else Detail("De plaats op de kaart is berekend; niemand deelt gps-posities van treinen. " + if (t.live && t.stops.any { it.station != null }) "Vertraging en spoor komen live van de NMBS, via iRail." else "Gegevens via Transitous.")
+        } else Detail("De plaats op de kaart is berekend uit de tijden en de vertraging, niet gemeten. " + if (t.live && t.stops.any { it.station != null }) "Vertraging en spoor komen live van de NMBS, via iRail." else "Gegevens via Transitous.")
     }
 }
 
