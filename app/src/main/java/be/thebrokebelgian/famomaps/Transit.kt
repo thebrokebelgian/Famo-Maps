@@ -201,15 +201,7 @@ class Transit {
             return x.containsAll(y) || y.containsAll(x) || minOf(p.length, q.length) >= 8 && (p.endsWith(q) || q.endsWith(p))
         }
 
-        /** Gecodeerde lijn, zoals Google ze bedacht: telkens het verschil met het vorige punt. */
-        fun decode(s: String, precision: Int): List<Point> {
-            val out = ArrayList<Point>()
-            val scale = Math.pow(10.0, precision.toDouble())
-            var i = 0; var lat = 0L; var lon = 0L
-            fun next(): Long { var r = 0L; var shift = 0; while (true) { val b = s[i++].code - 63; r = r or ((b and 31).toLong() shl shift); shift += 5; if (b < 32) break }; return if (r and 1L != 0L) (r shr 1).inv() else r shr 1 }
-            while (i < s.length) { lat += next(); lon += next(); out += Point(lat / scale, lon / scale) }
-            return out
-        }
+        fun decode(s: String, precision: Int): List<Point> = Polyline.decode(s, precision)
 
         private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
         private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map(::getJSONObject)

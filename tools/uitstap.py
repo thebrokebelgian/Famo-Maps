@@ -109,11 +109,15 @@ def build(at, rails, platforms, stops, stations):
                 passed.add(frozenset((back, ahead)))
         return out
 
-    def judge(p, d, a, b):
+    def judge(p, d, a, b, ref):
         left = right = 0
         which = [set(), set()]
-        for q, e in walk(p, d, a, b):
-            l, r = beside(q, e)
+        seen = [beside(q, e) for q, e in walk(p, d, a, b)]
+        # Een perron met een ander nummer hoort bij een ander spoor, zoals op een andere verdieping in Antwerpen-Centraal.
+        near = {w for l, r in seen for w in l | r}
+        mine = {w for w in near if ref in platforms[w][1]} or {w for w in near if not platforms[w][1]}
+        for l, r in seen:
+            l, r = l & mine, r & mine
             left += bool(l)
             right += bool(r)
             which[0] |= l
@@ -131,7 +135,7 @@ def build(at, rails, platforms, stops, stations):
 
     def note(p, ref, a, b):
         d = unit(at[a], at[b])
-        side, which = judge(p, d, a, b)
+        side, which = judge(p, d, a, b, ref)
         for w in which[0] | which[1]:
             taken[w].add(ref)
         if side:
@@ -227,8 +231,11 @@ def test():
     # Perrons aan beide kanten.
     k[0] = 1000
     t = line(0)
-    got = build(at, [(t, "7")], [(box(-6, -2), ["7"]), (box(2, 6), ["6"])], [], [(150.0, 0.0)])[0]
+    got = build(at, [(t, "7")], [(box(-6, -2), ["7"]), (box(2, 6), ["6", "7"])], [], [(150.0, 0.0)])[0]
     assert got["7"][1] == "B", got
+    # Een perron met enkel andere nummers, van een andere verdieping, telt niet.
+    got = build(at, [(t, "7")], [(box(-6, -2), ["7"]), (box(2, 6), ["21"])], [], [(150.0, 0.0)])[0]
+    assert got["7"][1] == "R", got
     # Eilandperron zonder enig gekend spoor: niet gokken.
     a, b = line(0), line(10)
     assert build(at, [(a, None), (b, None)], [(box(2, 8), ["1", "2"])], [], [(150.0, 5.0)]) == {}

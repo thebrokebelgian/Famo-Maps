@@ -1,0 +1,40 @@
+package be.thebrokebelgian.famomaps
+
+import android.content.Context
+import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class ExitSide(val words: String) { LEFT("links"), RIGHT("rechts"), BOTH("beide kanten") }
+
+/** Aan welke kant het perron ligt als een trein aankomt. Gebouwd uit OpenStreetMap, enkel voor België. */
+class Exits(private val stations: List<Station>) {
+    class Station(val at: Point, /** Per spoor een richting in graden en de kant van het perron als je die richting uit rijdt. */ val tracks: Map<String, Pair<Int, ExitSide>>)
+
+    /** [path] is het traject van de trein. Null zodra er twijfel is: liever niets dan de verkeerde deur. */
+    fun side(path: List<Point>, stop: Point, track: String?): ExitSide? {
+        val name = track?.trim()?.uppercase() ?: return null
+        val station = stations.minByOrNull { Geo.metres(it.at, stop) }?.takeIf { Geo.metres(it.at, stop) < 500 } ?: return null
+        val (course, side) = station.tracks[name] ?: station.tracks[name.trimEnd { it.isLetter() }] ?: return null
+        if (side == ExitSide.BOTH) return side
+        val angle = Traffic.turn(arriving(path, stop) ?: return null, course.toDouble())
+        return if (angle < 55) side else if (angle > 125) (if (side == ExitSide.LEFT) ExitSide.RIGHT else ExitSide.LEFT) else null
+    }
+
+    /** Rijrichting over de laatste honderden meters voor [stop]. */
+    private fun arriving(path: List<Point>, stop: Point): Double? {
+        val end = path.indices.minByOrNull { Geo.metres(path[it], stop) } ?: return null
+        if (Geo.metres(path[end], stop) > 600) return null
+        var far = end; var gone = 0.0
+        while (far > 0 && gone < 220) { gone += Geo.metres(path[far], path[far - 1]); far-- }
+        return if (gone < 60) null else Geo.bearing(path[far], path[end])
+    }
+
+    companion object {
+        fun read(json: String) = Exits(JSONArray(json).let { a -> (0 until a.length()).map(a::getJSONArray) }.map { row ->
+            val t: JSONObject = row.getJSONObject(2)
+            Station(Point(row.getDouble(0), row.getDouble(1)), t.keys().asSequence().associateWith { k -> t.getJSONArray(k).let { it.getInt(0) to when (it.getString(1)) { "L" -> ExitSide.LEFT; "R" -> ExitSide.RIGHT; else -> ExitSide.BOTH } } })
+        })
+        fun load(context: Context): Exits = try { read(context.assets.open("uitstap.json").bufferedReader().use { it.readText() }) } catch (_: IOException) { Exits(emptyList()) }
+    }
+}

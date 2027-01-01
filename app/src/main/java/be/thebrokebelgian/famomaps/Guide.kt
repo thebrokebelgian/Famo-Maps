@@ -16,6 +16,7 @@ class Guide(val route: Route) {
     /** [say] is wat nu uitgesproken moet worden; [lost] vraagt om een nieuwe route. */
     class Step(val progress: Progress, val say: String?, val lost: Boolean)
 
+    private val car = route.flavour.travel == Travel.CAR
     private var along = 0.0
     private var joined = false
     private var strays = 0
@@ -77,14 +78,14 @@ class Guide(val route: Route) {
         val next = route.turns[i]
         val left = (route.length - along).coerceAtLeast(0.0)
         return Progress(along, offset, next, (next.at - along).coerceAtLeast(0.0), route.turns.getOrNull(i + 1), left,
-            if (route.length > 0) (route.seconds * left / route.length).toInt() else 0, left < ARRIVAL && near, near)
+            route.secondsFrom(along), left < (if (car) 35.0 else ARRIVAL) && near, near)
     }
 
     private fun speech(p: Progress, speed: Float): String? {
         val foot = route.flavour.travel == Travel.FOOT
         // Vooraankondiging en aankondiging schalen mee met je snelheid.
-        val v = speed.coerceIn(if (foot) 1.2f else 3f, 14f)
-        val early = if (foot) 60.0 else max(120.0, v * 22.0)
+        val v = speed.coerceIn(if (foot) 1.2f else 3f, if (car) 36f else 14f)
+        val early = if (foot) 60.0 else max(if (car) 200.0 else 120.0, v * 22.0)
         val late = if (foot) 15.0 else max(30.0, v * 6.0)
         val t = p.next
         val id = "${t.index}"
@@ -93,11 +94,13 @@ class Guide(val route: Route) {
             p.toNext <= early * 1.5 && spoken.add("$id vroeg") -> "Over ${metres(p.toNext)} ben je er."
             else -> first(p)
         }
-        val then = p.after?.takeIf { it.side != Side.ARRIVE && !silent(it) && it.at - t.at < if (foot) 25 else 60 }?.let { ", en dan ${bare(it)}" }.orEmpty()
+        val then = p.after?.takeIf { it.side != Side.ARRIVE && !silent(it) && it.at - t.at < if (foot) 25.0 else if (car) max(80.0, v * 9.0) else 60.0 }?.let { ", en dan ${bare(it)}" }.orEmpty()
         return when {
             p.toNext <= late && spoken.add("$id nu") -> { spoken += "$id vroeg"; t.text() + then + "." }
             // Zo dicht bij de afslag dat de aankondiging zelf zo meteen komt: dan geen dubbele boodschap.
             p.toNext <= early && p.toNext > late * 1.9 && spoken.add("$id vroeg") -> "Over ${metres(p.toNext)} ${t.text().replaceFirstChar { it.lowercase() }}$then."
+            // Op de snelweg wil je ruim op tijd van rijstrook wisselen.
+            car && v > 21 && p.toNext in 1600.0..2100.0 && spoken.add("$id ver") -> "Over 2 kilometer ${t.text().replaceFirstChar { it.lowercase() }}."
             else -> first(p)
         }
     }
@@ -105,7 +108,7 @@ class Guide(val route: Route) {
     /** Na een afslag of bij de start: hoe lang het nu rechtdoor gaat, als dat lang genoeg is om te weten. */
     private fun first(p: Progress): String? {
         if (!spoken.add("na ${p.next.index}")) return null
-        val long = if (route.flavour.travel == Travel.FOOT) 250 else 600
+        val long = if (route.flavour.travel == Travel.FOOT) 250 else if (car) 1000 else 600
         return if (p.toNext > long) "Volg de weg ${metres(p.toNext)}." else null
     }
     /** Geen afslag meer voor het eerste knooppunt: hoe ver het nog is, als dat lang genoeg is om te weten. */

@@ -34,11 +34,25 @@ begin() { adb shell am force-stop $P; adb shell "run-as $P sh -c 'cat > shared_p
 leeft() { [ "$(adb shell pidof $P)" = "$V" ] && echo "STAP $1: in orde" || echo "STAP $1: GECRASHT"; }
 sed 's/<map>/<map><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/zonder.xml
 sed 's/<map>/<map><boolean name="driedee" value="true" \/>/' tools/proef.xml > /tmp/3d.xml
-begin /tmp/3d.xml; foto driedee; leeft "3D"
-begin tools/proef.xml; tik 162 484; sleep 20; tik 745 447; tik 305 447; sleep 6; foto reviews; leeft "reviews"
-begin tools/proef.xml; tik 81 257; sleep 15; foto spatie; leeft "naam met spaties"
-begin tools/proef.xml; tik 215 85; sleep 3; adb shell input text Gent-Sint-Pieters; sleep 7; foto zoek; tik 215 165; sleep 6; foto station; tik 215 737; sleep 14; foto vertrek
-adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*2/10)) 300; sleep 1; adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*2/10)) 200; sleep 2; foto vertrek2; leeft "vertrektijden"
+# tikop <tekst>: tik op wat er op het scherm zo heet
+tikop() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | python3 -c '
+import re,sys
+t=sys.argv[1]; d=sys.stdin.read()
+m=[x for x in re.findall(r"<node[^>]*>",d) if f"text=\"{t}\"" in x or f"content-desc=\"{t}\"" in x]
+b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[-1]) if m else None
+print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
+adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm grant $P android.permission.ACCESS_COARSE_LOCATION; adb shell pm grant $P android.permission.POST_NOTIFICATIONS
+plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
+naar() { tik 215 85; sleep 3; adb shell input text "$1"; sleep 7; tik 215 165; sleep 6; tikop Route; }
+sed 's/<map>/<map><string name="vervoer">CAR<\/string><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/auto.xml
+sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/ov.xml
+plaats 4.3568 50.8455
+begin /tmp/auto.xml; naar Gent-Sint-Pieters; sleep 10; foto auto; sleep 25; foto auto2; tikop Start; sleep 6; plaats 4.3568 50.8455; sleep 5; foto rijden
+plaats 4.2700 50.8790; sleep 1; plaats 4.2660 50.8800; plaats 4.2600 50.8810; sleep 20; foto herberekend; leeft "auto"
+plaats 4.3568 50.8455
+begin /tmp/ov.xml; naar Gent-Sint-Pieters; sleep 20; foto ov; tikop "Bekijk reis"; sleep 8; foto reis; leeft "reis"
+begin tools/proef.xml; tik 81 257; sleep 12; foto spatie; leeft "zaak"
+adb logcat -d -v brief | grep -E "FamoVerkeer|FamoRoute" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
 echo "== app"; adb logcat -d -v brief | grep -E "E/AndroidRuntime|famomaps|WebView|chromium" | grep -v "AppsFilter\|Cronet\|Verification\|ApkAssets\|PackageConfig" | tail -60

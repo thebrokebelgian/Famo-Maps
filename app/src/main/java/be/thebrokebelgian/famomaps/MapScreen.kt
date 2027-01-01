@@ -395,7 +395,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     }
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     // Route en navigatie
-    private class Shown(val chosen: Route, val others: List<Route>, val done: Double)
+    private class Shown(val chosen: Route, val others: List<Route>, val done: Double, val roads: RoadState?)
     private var routes: Shown? = null
     private var guiding = false
     var centred by mutableStateOf(true); private set
@@ -403,9 +403,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     private var trip: Journey? = null
     fun showJourney(j: Journey?) { trip = j; routes = null; map?.style?.takeIf { it.isFullyLoaded }?.let(::routes) }
 
-    fun showRoutes(chosen: Route?, others: List<Route> = emptyList(), done: Double = 0.0) {
+    fun showRoutes(chosen: Route?, others: List<Route> = emptyList(), done: Double = 0.0, roads: RoadState? = null) {
         trip = null
-        routes = chosen?.let { Shown(it, others, done) }
+        routes = chosen?.let { Shown(it, others, done, roads) }
         map?.style?.takeIf { it.isFullyLoaded }?.let(::routes)
     }
     private fun routes(style: Style) {
@@ -423,6 +423,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
                 line(r.points.subList(0, i) + here, "gedaan")
                 line(listOf(here) + r.points.subList(i, r.points.size), "route")
             } else line(r.points, "route")
+            shown.roads?.jams?.filter { it.to > shown.done + 1 }?.forEach { j ->
+                line(r.part(maxOf(j.from, shown.done), j.to), "file")
+                features.last().addStringProperty("kleur", if (j.speed < 35) "#E02424" else "#F59E0B")
+            }
+            shown.roads?.spots?.filter { it.to > shown.done && it.kind != Hazard.QUEUE }?.forEach { s -> r.pointAt(s.from).let { features += Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat)).apply { addStringProperty("soort", "gevaar") } } }
         }
         trip?.let { j ->
             j.legs.forEach { l ->
@@ -451,6 +456,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
         layer("ander", MapStyle.otherRoute(night)); layer("gedaan", MapStyle.doneRoute(night)); layer("route", MapStyle.routeColor(night))
         fun kind(k: String) = Expression.eq(Expression.get("soort"), Expression.literal(k))
+        style.addLayerBelow(LineLayer("$ROUTE-file", ROUTE).withFilter(kind("file")).withProperties(PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), width(0f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
         val edge = if (night) "#F1F3F4" else "#FFFFFF"
         // Lijnen in de kleur van de vervoerder, met een lichte rand: ook donkere kleuren blijven zo leesbaar in het donker.
         style.addLayerBelow(LineLayer("ov-stap", ROUTE).withFilter(kind("stap")).withProperties(PropertyFactory.lineColor(if (night) "#C3C9CF" else "#5B646C"), PropertyFactory.lineWidth(4f),
@@ -458,6 +464,18 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         style.addLayerBelow(LineLayer("ov-rit-rand", ROUTE).withFilter(kind("rit")).withProperties(PropertyFactory.lineColor(edge), PropertyFactory.lineWidth(8f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
         style.addLayerBelow(LineLayer("ov-rit", ROUTE).withFilter(kind("rit")).withProperties(PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), PropertyFactory.lineWidth(5f), PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)), MapStyle.FIRST_LABEL)
         style.addLayerBelow(CircleLayer("ov-halte", ROUTE).withFilter(kind("halte")).withProperties(PropertyFactory.circleColor("#FFFFFF"), PropertyFactory.circleRadius(4.5f), PropertyFactory.circleStrokeColor("#1E2226"), PropertyFactory.circleStrokeWidth(2f)), MapStyle.FIRST_LABEL)
+        style.addImage("gevaar", drawHazard())
+        style.addLayer(SymbolLayer("$ROUTE-gevaar", ROUTE).withFilter(kind("gevaar")).withProperties(PropertyFactory.iconImage("gevaar"), PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
+    }
+    private fun drawHazard(): android.graphics.Bitmap {
+        val d = context.resources.displayMetrics.density; val size = (26 * d).toInt()
+        return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+            val c = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); val m = size / 2f
+            p.color = android.graphics.Color.WHITE; c.drawCircle(m, m, m, p)
+            p.color = 0xFFE02424.toInt(); c.drawCircle(m, m, m - 2 * d, p)
+            p.color = android.graphics.Color.WHITE; p.strokeWidth = 2.6f * d; p.strokeCap = android.graphics.Paint.Cap.ROUND
+            c.drawLine(m, m - 6 * d, m, m + 1.5f * d, p); c.drawCircle(m, m + 6 * d, 1.6f * d, p)
+        }
     }
     private val night: Boolean get() = shown?.let { it.dark || it.base == BaseMap.SATELLITE } ?: false
 
@@ -474,7 +492,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val style = m.style?.takeIf { it.isFullyLoaded } ?: return
         val at = state.at ?: return
         val component = m.locationComponent
-        val foot = state.route.flavour.travel == Travel.FOOT
+        val how = state.route.flavour.travel
         if (!guiding || !component.isLocationComponentActivated) {
             guiding = true; located = true; follow = Follow.OFF
             component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(arrow()).useDefaultLocationEngine(false).build())
@@ -483,7 +501,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             component.renderMode = RenderMode.GPS
             component.addOnCameraTrackingChangedListener(tracking)
             feed(component, state)
-            recentre(foot, density)
+            recentre(how, density)
         } else feed(component, state)
     }
     private fun feed(component: org.maplibre.android.location.LocationComponent, state: NavState) {
@@ -492,10 +510,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             latitude = at.lat; longitude = at.lon; bearing = state.bearing; speed = state.speed; accuracy = state.accuracy; time = System.currentTimeMillis()
         })
     }
-    fun recentre(foot: Boolean, density: Float) {
+    fun recentre(how: Travel, density: Float) {
+        val foot = how == Travel.FOOT
         val component = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
         centred = true
-        component.setCameraMode(CameraMode.TRACKING_GPS, 700, if (foot) 16.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
+        component.setCameraMode(CameraMode.TRACKING_GPS, 700, if (foot) 16.6 else if (how == Travel.CAR) 15.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
         lower(foot, density, 4)
     }
     /** Zet je positie lager op het scherm, zodat je vooral ziet wat komt. Tijdens een overgang negeert MapLibre dit; daarom enkele keren. */
@@ -534,7 +553,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val TRAIN = "rijdend"
         private const val VELO = "velo"
         /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
-        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO)
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO)
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

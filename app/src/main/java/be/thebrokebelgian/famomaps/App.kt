@@ -540,7 +540,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met rijdende treinen aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Staat Google aan, dan opent ook de pagina van Google Maps over die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -563,6 +563,8 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("OpenFreeMap en OpenMapTiles", "Kaarttegels", "https://openfreemap.org"),
             Triple("MapTiler en OSM Bright", "Kleuren van de kaart, CC BY 4.0", "https://github.com/openmaptiles/osm-bright-gl-style"),
             Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),
+            Triple("Valhalla en FOSSGIS", "Autoroutes, MIT", "https://valhalla.openstreetmap.de"),
+            Triple("Vlaams Verkeerscentrum en Agentschap Wegen en Verkeer", "Live meldingen en gemeten snelheden, open data", "https://www.verkeerscentrum.be"),
             Triple("Terrain Tiles", "Hoogtegegevens: Mapzen, SRTM, EU-DEM en andere", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"),
             Triple("Digitaal Vlaanderen", "Luchtfoto's Vlaanderen en Brussel", "https://www.vlaanderen.be/digitaal-vlaanderen"),
             Triple("Service public de Wallonie", "Luchtfoto's Wallonië", "https://geoportail.wallonie.be"),

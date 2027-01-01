@@ -115,6 +115,10 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private var planning: Job? = null
     private var fetchJob: Job? = null
 
+    val roads = Roads(app)
+    /** Perronkanten, van het toestel gelezen zodra de app start. */
+    var exits by mutableStateOf(Exits(emptyList())); private set
+
     fun planTo(to: Place?) { tracker.choose(null, false); select(null); change(Plan(null, to, store.travel)) }
     /** Een zoekresultaat gaat naar de planner als die erom vroeg, anders naar de kaart. */
     fun chosen(p: Place) { if (field != null) setField(p) else open(p) }
@@ -132,7 +136,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private fun change(next: Plan) {
         planning?.cancel()
         control.onHold = { p -> plan?.let { change(it.copy(to = p)) } }
-        val fresh = next.copy(routes = emptyMap(), error = null, busy = next.to != null, chosen = Flavour.of(next.travel).firstOrNull() ?: Flavour.BIKE_BALANCED, journeys = emptyList(), journey = 0, earlier = null, later = null)
+        val fresh = next.copy(routes = emptyMap(), roads = emptyMap(), error = null, busy = next.to != null, chosen = Flavour.of(next.travel).firstOrNull() ?: Flavour.BIKE_BALANCED, journeys = emptyList(), journey = 0, earlier = null, later = null)
         plan = fresh
         control.showRoutes(null)
         control.mark(fresh.to?.at)
@@ -147,6 +151,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             val to = fresh.to!!
             plan = plan?.copy(start = from, offline = router.offline(from, to.at))
             if (fresh.travel == Travel.TRANSIT) { journeys(from, to.at, null); return@launch }
+            if (fresh.travel == Travel.CAR) { drive(from, to.at); return@launch }
             var problem: String? = null
             for (f in Flavour.of(fresh.travel)) {
                 try {
@@ -161,6 +166,25 @@ class Ui(app: Application) : AndroidViewModel(app) {
             plan = plan?.copy(busy = false, error = problem.takeIf { plan?.routes?.isEmpty() == true })
         }
     }
+    /** Eerst de routes zelf, dan het verkeer erbij. De snelste met files meegerekend komt bovenaan. */
+    private suspend fun drive(from: Point, to: Point) {
+        val keys = Flavour.of(Travel.CAR)
+        plan = plan?.copy(offline = true)
+        try {
+            var all = router.drive(from, to)
+            plan = plan?.copy(routes = keys.zip(all).toMap())
+            drawPlan()
+            var live = roads.on(all)
+            val shut = all.zip(live).flatMap { (r, s) -> s?.spots.orEmpty().filter { it.kind == Hazard.CLOSED }.map { r.pointAt((it.from + it.to) / 2) } }
+            if (shut.isNotEmpty()) try { all = router.drive(from, to, null, shut); live = roads.on(all) } catch (_: IOException) { }
+            val picked = plan?.let { it.routes[it.chosen] }.takeIf { plan?.chosen != Flavour.CAR_BEST }
+            val ranked = all.zip(live).sortedBy { (r, s) -> r.seconds + (s?.delay() ?: 0) }
+            plan = plan?.copy(routes = keys.zip(ranked.map { it.first }).toMap(), roads = keys.zip(ranked.map { it.second }).mapNotNull { (k, s) -> s?.let { k to it } }.toMap(),
+                chosen = ranked.indexOfFirst { it.first === picked }.let { if (it < 0) Flavour.CAR_BEST else keys[it] }, busy = false)
+            drawPlan()
+        } catch (e: IOException) { plan = plan?.copy(busy = false, error = e.message.takeIf { plan?.routes?.isEmpty() == true }) }
+    }
+
     // Fietsknooppunten
 
     /** Een tik op een knooppunt: het eerste begint een eigen route, elk volgende verlengt ze langs het netwerk. */
@@ -260,7 +284,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         return direct.fill(list)
     }
 
-    private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList()) } }
+    private fun drawPlan() { plan?.let { p -> if (p.travel == Travel.TRANSIT) control.showJourney(p.journeys.getOrNull(p.journey)) else control.showRoutes(p.routes[p.chosen], p.routes.filterKeys { it != p.chosen }.values.toList(), roads = p.roads[p.chosen]) } }
 
     fun startNavigation() {
         val p = plan ?: return
@@ -272,7 +296,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
             Nav.voice = store.speak
             closePlan()
             control.mark(to.at)
-            Nav.start(getApplication(), named, to, router)
+            Nav.start(getApplication(), named, to, router, if (route.flavour.travel == Travel.CAR) roads else null, p.roads[p.chosen])
         }
     }
     fun stopNavigation() { Nav.stop(getApplication()); control.showRoutes(null); control.mark(null); control.stopGuiding() }
@@ -303,6 +327,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         control.onTap = { select(it) }
         control.onTrain = { id -> if (plan == null && Nav.state == null) { select(null); tracker.tap(id) } }
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }
+        viewModelScope.launch { exits = withContext(Dispatchers.IO) { Exits.load(app) } }
         measure()
     }
 

@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -22,8 +23,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Routegegevens per vak van vijf op vijf graden, zoals BRouter ze aanbiedt. */
 enum class Region(val west: Int, val south: Int, val label: String, val detail: String, val mb: Int) {
@@ -63,10 +66,33 @@ class Router(private val context: Context, private val tiles: Tiles) {
 
     /** Berekent op het toestel als de gegevens er zijn, anders online. [heading] vermijdt meteen omkeren bij een nieuwe route onderweg. */
     suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null): Route {
+        if (flavour.travel == Travel.CAR) return drive(from, to, heading).first()
         if (flavour != Flavour.BIKE_NODES) return through(from, emptyList(), to, flavour, heading)
         val net = nodes()
         val chain = withContext(Dispatchers.Default) { net.chain(from, to) } ?: throw RouteError("Tussen deze plekken ligt geen knooppuntennetwerk.")
         return through(from, chain.map { net.number(it) to net.place(it) }, to, flavour, heading)
+    }
+
+    private val wheel = Mutex()
+    private var asked = 0L
+
+    /** Autoroutes, de snelste zonder files eerst. [avoid]: plekken waar de weg dicht is. De server vraagt hoogstens één vraag per seconde. */
+    suspend fun drive(from: Point, to: Point, heading: Int? = null, avoid: List<Point> = emptyList()): List<Route> = wheel.withLock {
+        if (Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
+        val request = Request.Builder().url(Drive.URL).header("User-Agent", Tiles.AGENT).post(Drive.question(from, to, heading, avoid.take(20)).toRequestBody("application/json".toMediaType())).build()
+        try {
+            val json = withTimeoutOrNull(45_000) { Net.patient(listOf(1500, 4000)) {
+                delay((1100 - (System.currentTimeMillis() - asked)).coerceIn(0, 1100)); asked = System.currentTimeMillis()
+                runInterruptible(Dispatchers.IO) { quick.newCall(request).execute().use { r ->
+                    val text = r.body!!.string()
+                    if (r.isSuccessful) text else if (r.code == 400) throw RouteError("Geen route met de auto gevonden tussen deze twee punten.") else throw BusyError("HTTP ${r.code}")
+                } }
+            } } ?: throw BusyError("Geen antwoord binnen 45 seconden")
+            withContext(Dispatchers.Default) { try { Drive.parse(json) } catch (e: org.json.JSONException) { throw explain(null) } catch (e: IllegalArgumentException) { throw explain(null) } }
+        } catch (e: RouteError) { throw e } catch (e: IOException) {
+            android.util.Log.w("FamoRoute", e.toString())
+            throw RouteError(if (Net.offline(e)) "Voor autoroutes heb je internet nodig." else "De routeserver heeft het te druk. Probeer het zo dadelijk opnieuw.")
+        }
     }
 
     private var graph: NodeNet? = null
@@ -94,7 +120,7 @@ class Router(private val context: Context, private val tiles: Tiles) {
     }
 
     /** Voegt straatnamen toe. De tegels die daarvoor nodig zijn, blijven meteen bewaard voor onderweg. */
-    suspend fun named(route: Route): Route = withContext(Dispatchers.IO) { route.named(StreetNames { tiles.load(Layer.BASE, it) }.of(route)) }
+    suspend fun named(route: Route): Route = if (route.flavour.travel == Travel.CAR) route else withContext(Dispatchers.IO) { route.named(StreetNames { tiles.load(Layer.BASE, it) }.of(route)) }
 
     private suspend fun local(stops: List<Point>, flavour: Flavour, heading: Int?): String = runInterruptible(Dispatchers.Default) {
         unpack()

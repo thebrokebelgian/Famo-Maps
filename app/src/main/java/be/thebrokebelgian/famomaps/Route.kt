@@ -3,7 +3,7 @@ package be.thebrokebelgian.famomaps
 import kotlin.math.abs
 import org.json.JSONObject
 
-enum class Travel(val label: String, val glyph: Glyph) { BIKE("Fiets", Glyph.BIKE), FOOT("Te voet", Glyph.WALK), TRANSIT("OV", Glyph.TRAIN) }
+enum class Travel(val label: String, val glyph: Glyph) { BIKE("Fiets", Glyph.BIKE), FOOT("Te voet", Glyph.WALK), CAR("Auto", Glyph.CAR), TRANSIT("OV", Glyph.TRAIN) }
 
 /** Hoe een route gekozen wordt. [profile] is de naam van het BRouter-profiel. */
 enum class Flavour(val travel: Travel, val label: String, val profile: String) {
@@ -12,14 +12,18 @@ enum class Flavour(val travel: Travel, val label: String, val profile: String) {
     BIKE_PAVED(Travel.BIKE, "Vlot, verhard", "fastbike"),
     BIKE_NODES(Travel.BIKE, "Knooppunten", "knoop"),
     FOOT_PATHS(Travel.FOOT, "Wandelpaden", "hiking-mountain"),
-    FOOT_SHORT(Travel.FOOT, "Kortste", "shortest");
+    FOOT_SHORT(Travel.FOOT, "Kortste", "shortest"),
+    /** De auto rijdt met Valhalla, niet met BRouter: het eerste is de snelste, de andere zijn keuzes die weinig trager zijn. */
+    CAR_BEST(Travel.CAR, "Snelste", ""), CAR_SECOND(Travel.CAR, "Andere weg", ""), CAR_THIRD(Travel.CAR, "Nog een andere weg", "");
     companion object { fun of(t: Travel) = entries.filter { it.travel == t } }
 }
 
 enum class Side(val words: String) {
     LEFT("links"), SLIGHT_LEFT("licht links"), SHARP_LEFT("scherp links"), KEEP_LEFT("hou links aan"),
     RIGHT("rechts"), SLIGHT_RIGHT("licht rechts"), SHARP_RIGHT("scherp rechts"), KEEP_RIGHT("hou rechts aan"),
-    AROUND("keer om"), ROUNDABOUT("rondpunt"), ARRIVE("aankomst");
+    AROUND("keer om"), ROUNDABOUT("rondpunt"), ARRIVE("aankomst"),
+    // Enkel voor de auto
+    EXIT("neem de afrit"), EXIT_LEFT("neem links de afrit"), RAMP_RIGHT("neem rechts de oprit"), RAMP_LEFT("neem links de oprit"), STRAIGHT("rij rechtdoor"), FERRY("neem de veerboot");
 
     companion object {
         /** Nummers uit BRouter. Rechtdoor en wat we niet kennen levert geen instructie op. */
@@ -32,11 +36,12 @@ enum class Side(val words: String) {
 }
 
 /** Eén afslag, op [at] meter van de start. */
-data class Turn(val side: Side, val at: Double, val index: Int, val exit: Int = 0, val street: String? = null) {
+data class Turn(val side: Side, val at: Double, val index: Int, val exit: Int = 0, val street: String? = null,
+                /** Plaatsen op het bord. */ val toward: String? = null, /** Nummer van de afrit. */ val number: String? = null, val lanes: List<Lane> = emptyList()) {
     /** "Links, Kraanlei" of "Op het rondpunt de 2e afslag, Kouter". */
     fun text(): String {
-        val what = if (side == Side.ROUNDABOUT) if (exit > 0) "op het rondpunt de ${exit}e afslag" else "over het rondpunt" else side.words
-        return what.replaceFirstChar { it.uppercase() } + if (street != null) ", $street" else ""
+        val what = if (side == Side.ROUNDABOUT) if (exit > 0) "op het rondpunt de ${exit}e afslag" else "over het rondpunt" else side.words.replace("de afrit", if (number != null) "afrit $number" else "de afrit")
+        return what.replaceFirstChar { it.uppercase() } + (if (street != null) ", $street" else "") + if (toward != null) (if (street != null) " richting " else ", richting ") + toward else ""
     }
 }
 
@@ -52,19 +57,29 @@ class Route(val points: List<Point>, val heights: FloatArray, val turns: List<Tu
     /** Fietsknooppunten onderweg, alleen bij een knooppuntenroute. */
     var nodes: List<NodeMark> = emptyList(); private set
     fun with(marks: List<NodeMark>) = apply { nodes = marks }
+    /** Rijtijd per stuk en waarlangs de route gaat, alleen bij de auto. */
+    var paces: List<Pace> = emptyList(); private set
+    var via: String? = null; private set
+    fun paced(p: List<Pace>, road: String?) = apply { paces = p; via = road }
+    /** Rijtijd van [along] tot het einde, zonder files. Een snelweg gaat vlugger dan de straten erna. */
+    fun secondsFrom(along: Double): Int = if (length <= 0) 0 else if (paces.isEmpty()) (seconds * (length - along).coerceAtLeast(0.0) / length).toInt()
+        else paces.sumOf { p -> if (p.to <= along) 0.0 else p.seconds * (p.to - maxOf(along, p.from)) / (p.to - p.from) }.toInt()
     // BRouter rekent met een vlotte fietser zonder stops, ruim 21 km/u in de stad. Met 1,2 komen we op een gewoon tempo.
     val seconds: Int = if (flavour.travel == Travel.BIKE) (seconds * 1.2).toInt() else seconds
 
     val box: Box get() = Box(points.minOf { it.lat }, points.minOf { it.lon }, points.maxOf { it.lat }, points.maxOf { it.lon })
     val climbs: Boolean get() = ascent >= 40 || heights.isNotEmpty() && heights.max() - heights.min() >= 40
 
-    fun named(names: Map<Int, String>) = Route(points, heights, turns.mapIndexed { i, t ->
+    fun named(names: Map<Int, String>) = if (flavour.travel == Travel.CAR) this else Route(points, heights, turns.mapIndexed { i, t ->
         // Wie links aanhoudt in dezelfde straat, hoeft die naam niet opnieuw te horen.
         val before = turns.take(i).lastOrNull { names[it.index] != null }?.let { names[it.index] }
         t.copy(street = names[t.index]?.takeUnless { it == before && t.side in listOf(Side.KEEP_LEFT, Side.KEEP_RIGHT) })
     }, ascent, 0, flavour, ways, busy, unpaved, seconds).with(nodes)
     private constructor(points: List<Point>, heights: FloatArray, turns: List<Turn>, ascent: Int, zero: Int, flavour: Flavour, ways: Map<WayKind, Int>, busy: Int, unpaved: Int, total: Int)
         : this(points, heights, turns, ascent, if (flavour.travel == Travel.BIKE) Math.round(total / 1.2).toInt() + zero else total + zero, flavour, ways, busy, unpaved)
+
+    /** Het stuk van de lijn tussen [from] en [to] meter van de start. */
+    fun part(from: Double, to: Double): List<Point> = listOf(pointAt(from)) + points.indices.filter { along[it] > from && along[it] < to }.map(points::get) + pointAt(to)
 
     /** Punt op [metres] van de start. */
     fun pointAt(metres: Double): Point {

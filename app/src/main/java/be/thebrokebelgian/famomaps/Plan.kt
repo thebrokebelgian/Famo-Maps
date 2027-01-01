@@ -53,7 +53,7 @@ const val HERE = "Mijn locatie"
 enum class PlanField { FROM, TO }
 
 /** Een reis die je aan het plannen bent. [from] null betekent: vanaf je huidige positie. */
-data class Plan(val from: Place?, val to: Place?, val travel: Travel, val routes: Map<Flavour, Route> = emptyMap(), val chosen: Flavour = Flavour.of(travel).firstOrNull() ?: Flavour.BIKE_BALANCED,
+data class Plan(val from: Place?, val to: Place?, val travel: Travel, val routes: Map<Flavour, Route> = emptyMap(), /** Het verkeer per route, enkel met de auto. */ val roads: Map<Flavour, RoadState> = emptyMap(), val chosen: Flavour = Flavour.of(travel).firstOrNull() ?: Flavour.BIKE_BALANCED,
                 val journeys: List<Journey> = emptyList(), val journey: Int = 0, val earlier: String? = null, val later: String? = null,
                 /** Gekozen vertrek- of aankomsttijd; null is nu. */ val time: Instant? = null, val arrive: Boolean = false,
                 /** Zelf aangetikte knooppunten; null laat de app kiezen. */ val picked: List<Int>? = null,
@@ -136,10 +136,10 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Travel.entries.forEach { t ->
                 val on = plan.travel == t
-                Row(Modifier.weight(1f).field().then(if (on) Modifier.background(accent) else Modifier).selectable(on, role = Role.RadioButton) { ui.travel(t) }.heightIn(min = 46.dp),
-                    Arrangement.Center, Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).field().then(if (on) Modifier.background(accent) else Modifier).selectable(on, role = Role.RadioButton) { ui.travel(t) }.heightIn(min = 54.dp).padding(vertical = 6.dp),
+                    Arrangement.Center, Alignment.CenterHorizontally) {
                     val ink = if (on) onAccent else MaterialTheme.colorScheme.onSurface
-                    Icon(t.glyph, 22.dp, ink); Spacer(Modifier.width(8.dp)); Text(t.label, style = MaterialTheme.typography.labelLarge, color = ink)
+                    Icon(t.glyph, 22.dp, ink); Text(t.label, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
                 }
             }
         }
@@ -151,8 +151,9 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
             plan.routes.isEmpty() -> Row(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text(if (plan.travel == Travel.TRANSIT) "Reis zoeken" else "Route berekenen")
             }
-            else -> plan.routes.forEach { (f, r) -> RouteRow(f, r, plan.chosen == f) { ui.flavour(f) } }
+            else -> plan.routes.forEach { (f, r) -> RouteRow(f, r, plan.roads[f], plan.chosen == f) { ui.flavour(f) } }
         }
+        if (plan.travel == Travel.CAR && route != null) TrafficNotes(route, plan.roads[plan.chosen], plan.busy)
         if (plan.chosen == Flavour.BIKE_NODES && route != null) NodeStrip(ui, plan, route)
         if (route != null) {
             if (route.climbs) Profile(route, Modifier.fillMaxWidth().height(56.dp))
@@ -222,21 +223,39 @@ fun NodeBadge(number: String, color: Color = if (isDark) Color(0xFF4FC3C7) else 
 }
 
 @Composable
-private fun RouteRow(f: Flavour, r: Route, on: Boolean, onClick: () -> Unit) {
+private fun RouteRow(f: Flavour, r: Route, roads: RoadState?, on: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(22.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(if (on) scheme.primary.copy(alpha = .18f) else Color.White.copy(alpha = if (isDark) .06f else .40f))
         .border(1.dp, if (on) scheme.primary.copy(alpha = .75f) else scheme.onSurface.copy(alpha = .16f), shape).selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(f.label, style = MaterialTheme.typography.titleMedium)
+            Text(if (f.travel == Travel.CAR && r.via != null) "Via ${r.via}" else f.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val late = roads?.delay() ?: 0
+            if (f.travel == Travel.CAR) Text(listOfNotNull(f.label.takeIf { f == Flavour.CAR_BEST && r.via != null }, distance(r.length), if (late >= 60) "${minutes(late)} file" else null).joinToString(", "),
+                style = MaterialTheme.typography.bodySmall, color = if (late >= 60) scheme.error else scheme.onSurfaceVariant)
+            else {
             val percent = (r.unpaved * 100 / r.length).toInt()
             Detail(listOfNotNull(distance(r.length), "${r.ascent} m stijgen".takeIf { r.ascent >= 15 },
                 if (f.travel == Travel.BIKE) if (r.busy >= 50) "${distance(r.busy.toDouble())} langs drukke weg" else "geen drukke wegen" else null,
                 "$percent % onverhard".takeIf { percent >= 5 }).joinToString(", "))
+            }
         }
-        Text(minutes(r.seconds), style = MaterialTheme.typography.titleLarge)
+        Text(minutes(r.seconds + (roads?.delay() ?: 0)), style = MaterialTheme.typography.titleLarge)
     }
+}
+
+/** Wat er op de gekozen route aan de hand is, en wat we niet weten. */
+@Composable
+private fun TrafficNotes(route: Route, roads: RoadState?, busy: Boolean) {
+    if (busy) { Detail("Live verkeer ophalen"); return }
+    if (roads == null) { Detail("Geen live verkeer voor deze route. De rijtijd is zonder files."); return }
+    val lines = (roads.jams.filter { it.delay >= 60 }.map { it.from to "File over ${distance(it.to - it.from)}, ${minutes(it.delay)} vertraging, ${it.speed} km/u" } +
+        roads.spots.filter { it.kind != Hazard.QUEUE }.map { it.from to "${it.kind.label} na ${distance(it.from)}" }).sortedBy { it.first }
+    lines.take(4).forEach { (_, text) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Glyph.WARN, 18.dp, MaterialTheme.colorScheme.error); Detail(text, MaterialTheme.colorScheme.onSurface) }
+    }
+    Detail(if (roads.measured < 1000) "Geen gemeten snelheden op deze route. De rijtijd is zonder files." else if (lines.isEmpty()) "Vlot verkeer op de ${distance(roads.measured)} snelweg met live metingen." else if (roads.measured < route.length * .7) "Live gemeten over ${distance(roads.measured)}, op de Vlaamse snelwegen." else "Live gemeten op de Vlaamse snelwegen.")
 }
 
 @Composable
@@ -299,6 +318,7 @@ fun Profile(route: Route, modifier: Modifier = Modifier, done: Double? = null) {
 fun glyph(s: Side): Glyph = when (s) {
     Side.LEFT -> Glyph.LEFT; Side.RIGHT -> Glyph.RIGHT; Side.SLIGHT_LEFT, Side.KEEP_LEFT -> Glyph.SLIGHT_LEFT; Side.SLIGHT_RIGHT, Side.KEEP_RIGHT -> Glyph.SLIGHT_RIGHT
     Side.SHARP_LEFT -> Glyph.SHARP_LEFT; Side.SHARP_RIGHT -> Glyph.SHARP_RIGHT; Side.AROUND -> Glyph.AROUND; Side.ROUNDABOUT -> Glyph.ROUNDABOUT; Side.ARRIVE -> Glyph.FLAG
+    Side.EXIT, Side.RAMP_RIGHT -> Glyph.SLIGHT_RIGHT; Side.EXIT_LEFT, Side.RAMP_LEFT -> Glyph.SLIGHT_LEFT; Side.STRAIGHT -> Glyph.STRAIGHT; Side.FERRY -> Glyph.FERRY
 }
 
 @Composable
@@ -308,8 +328,11 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
     val scheme = MaterialTheme.colorScheme
     val p = state.progress
     val foot = state.route.flavour.travel == Travel.FOOT
+    val car = state.route.flavour.travel == Travel.CAR
+    /** Verder weg dan dit toont het scherm nog geen afslag, enkel dat je de weg volgt. */
+    val away = if (foot) 250 else if (car) 2000 else 600
     LaunchedEffect(state.at, state.bearing, state.route, isDark, ui.base) { ui.control.guide(state, density) }
-    LaunchedEffect(state.route, p?.along?.div(4)?.toInt()) { ui.control.showRoutes(state.route, emptyList(), p?.along ?: 0.0) }
+    LaunchedEffect(state.route, state.roads, p?.along?.div(if (car) 15 else 4)?.toInt()) { ui.control.showRoutes(state.route, emptyList(), p?.along ?: 0.0, state.roads) }
     // Het scherm blijft aan zolang je de kaart volgt; zelf uitzetten kan altijd, de stem gaat door.
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
@@ -322,10 +345,10 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         Column(Modifier.fillMaxWidth().clip(shape).glass(30.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(accent), contentAlignment = Alignment.Center) {
-                    Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > (if (foot) 250 else 600)) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
+                    Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > away) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
                 }
                 Column(Modifier.weight(1f)) {
-                    val far = p != null && p.onRoute && !p.arrived && p.toNext > (if (foot) 250 else 600)
+                    val far = p != null && p.onRoute && !p.arrived && p.toNext > away
                     when {
                         state.rerouting -> Big("Nieuwe route", "Even geduld")
                         p == null -> Big("Wachten op gps", "Naar ${state.target.name}")
@@ -339,9 +362,13 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
             }
             val then = when {
                 p == null || !p.onRoute || p.arrived || state.rerouting -> null
-                p.toNext > (if (foot) 250 else 600) -> p.next
-                p.after != null && p.after.at - p.next.at < 150 -> p.after
+                p.toNext > away -> p.next
+                p.after != null && p.after.at - p.next.at < if (car) 400 else 150 -> p.after
                 else -> null
+            }
+            val lanes = p?.takeIf { it.onRoute && !it.arrived && it.toNext < 1200 && !state.rerouting }?.next?.lanes.orEmpty()
+            if (lanes.isNotEmpty()) Row(Modifier.padding(top = 12.dp).semantics { contentDescription = "Rijstroken: neem ${lanes.withIndex().filter { it.value.good }.joinToString(" of ") { "${it.index + 1}" }} van ${lanes.size}, geteld van links" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                lanes.forEach { l -> Box(Modifier.size(38.dp, 40.dp).clip(RoundedCornerShape(10.dp)).background(if (l.good) accent else scheme.onSurface.copy(alpha = .08f)), contentAlignment = Alignment.Center) { Icon(glyph(l.side), 22.dp, if (l.good) onAccent else scheme.onSurfaceVariant.copy(alpha = .6f)) } }
             }
             if (then != null) {
                 HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 10.dp), color = scheme.onSurface.copy(alpha = .12f))
@@ -351,6 +378,7 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
                 }
             }
         }
+        if (car && p != null) { Ahead(state, p); state.offer?.let { OfferCard(it) } }
         val coming = if (p != null && p.onRoute && !p.arrived) state.route.nodes.filter { it.at > p.along } else emptyList()
         if (coming.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).glass(26.dp, Material.MODAL).edge(RoundedCornerShape(26.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -362,7 +390,7 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         val pill = RoundedCornerShape(26.dp)
         Column(Modifier.align(Alignment.End).width(52.dp).clip(pill).glass(26.dp).edge(pill).padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Tap(if (Nav.voice) Glyph.SOUND else Glyph.MUTE, if (Nav.voice) "Stem uitzetten" else "Stem aanzetten") { ui.speak(!Nav.voice) }
-            if (!ui.control.centred) Tap(Glyph.LOCATE, "Terug naar mijn positie") { ui.control.recentre(foot, density) }
+            if (!ui.control.centred) Tap(Glyph.LOCATE, "Terug naar mijn positie") { ui.control.recentre(state.route.flavour.travel, density) }
         }
     }
 
@@ -373,7 +401,7 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         val card = RoundedCornerShape(34.dp)
         Column(Modifier.fillMaxWidth().clip(card).glass(34.dp, Material.MODAL).edge(card).padding(start = 22.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val seconds = p?.seconds ?: state.route.seconds
+                val seconds = (p?.seconds ?: state.route.seconds) + (state.roads?.delay(p?.along ?: 0.0) ?: 0)
                 Stat("Aankomst", LocalTime.now().plusSeconds(seconds.toLong()).format(clock), Modifier.weight(1f))
                 Stat("Nog", minutes(seconds), Modifier.weight(1f))
                 Stat("Afstand", distance(p?.left ?: state.route.length), Modifier.weight(1f))
@@ -381,6 +409,37 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
                     contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 24.dp, scheme.error, 2.2f) }
             }
             if (state.route.climbs) Profile(state.route, Modifier.fillMaxWidth().padding(end = 10.dp).height(if (foot) 64.dp else 44.dp), p?.along ?: 0.0)
+        }
+    }
+}
+
+/** De eerstvolgende file of melding op je weg. */
+@Composable
+private fun Ahead(state: NavState, p: Progress) {
+    val roads = state.roads ?: return
+    val jam = roads.jams.firstOrNull { it.to > p.along && it.delay >= 60 }
+    val spot = roads.spots.firstOrNull { it.to >= p.along && it.kind in setOf(Hazard.ACCIDENT, Hazard.CLOSED, Hazard.BLOCKED, Hazard.OBSTACLE) }
+    fun where(m: Double) = (m - p.along).let { if (it < 100) "hier" else "over ${distance(it)}" }
+    val text = when {
+        spot != null && (jam == null || spot.from <= jam.from + 500) -> "${spot.kind.label} ${where(spot.from)}" + if (jam != null) ", ${minutes(jam.delay)} file" else ""
+        jam != null -> "File ${where(jam.from)}, ${minutes(jam.delay)} vertraging"
+        else -> return
+    }
+    val shape = RoundedCornerShape(26.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).glass(26.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Glyph.WARN, 24.dp, MaterialTheme.colorScheme.error, 2.1f)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2)
+    }
+}
+
+@Composable
+private fun OfferCard(offer: Offer) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).glass(26.dp, Material.MODAL).edge(shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text((if (offer.gain >= 60) "${minutes(offer.gain)} vlugger" else "Andere route") + (offer.route.via?.let { " via $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FormButton("Blijven", Modifier.weight(1f)) { Nav.decline() }
+            FormButton("Deze nemen", Modifier.weight(1f), primary = true) { Nav.take() }
         }
     }
 }

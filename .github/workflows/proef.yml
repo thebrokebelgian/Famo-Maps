@@ -27,5 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.0'
+      - run: gh release download test -p uitstap.json -D app/src/main/assets --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: gradle -Pemulator :app:assembleDebug --no-daemon -q
       - run: timeout 900 bash tools/proef.sh

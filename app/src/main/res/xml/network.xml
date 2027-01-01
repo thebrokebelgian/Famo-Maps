@@ -7,4 +7,8 @@
             <certificates src="@raw/globalsign_gcc_r46"/>
         </trust-anchors>
     </domain-config>
+    <!-- De snelheden van de Vlaamse meetlussen bestaan enkel zonder versleuteling. De app vraagt daar enkel op, en stuurt niets over jou mee. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">miv.opendata.belfla.be</domain>
+    </domain-config>
 </network-security-config>

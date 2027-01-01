@@ -208,6 +208,16 @@ private fun LegBlock(ui: Ui, l: Leg, first: Boolean, last: Boolean) {
         }
     }
     if (!l.ride.onFoot || last) StopLine(l.to, name(l.to, ui), tint, l.ride, top = true, bottom = false)
+    if (l.ride == Ride.TRAIN && !l.to.skipped) remember(l.to.track, ui.exits) { ui.exits.side(l.path, l.to.at, l.to.track) }?.let { ExitNote(it, Modifier.padding(start = TIME_WIDTH + 26.dp, bottom = 8.dp)) }
+}
+
+/** Aan welke kant van de trein de deuren opengaan. */
+@Composable
+fun ExitNote(side: ExitSide, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (side != ExitSide.BOTH) Icon(if (side == ExitSide.LEFT) Glyph.LEFT else Glyph.RIGHT, 18.dp, MaterialTheme.colorScheme.primary)
+        Text(if (side == ExitSide.BOTH) "Uitstappen kan aan beide kanten" else "${side.words.replaceFirstChar { it.uppercase() }} uitstappen, in de rijrichting", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
 }
 
 private val TIME_WIDTH = 50.dp

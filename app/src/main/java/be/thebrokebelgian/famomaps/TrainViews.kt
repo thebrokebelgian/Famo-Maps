@@ -97,10 +97,15 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
                     Rail(if (gone) tint.copy(alpha = .4f) else tint, false, i > 0, i < t.stops.lastIndex, dot = true)
                     Text(s.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
                         textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
-                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" }).joinToString(", "))
+                    val exit = if (i == 0 || gone) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "spoor $it" }).joinToString(", "))
+                        if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                    }
                 }
             }
         }
+        if (t.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap. Enkel in België.")
         if (t.company == "GoVolta") {
             val links = LocalUriHandler.current
             Detail(if (t.fixed) "Tijden zoals GoVolta ze op 31 december 2026 publiceerde. Ze kunnen intussen gewijzigd zijn." else "Tijden en sporen van vandaag komen uit de open data van de Nederlandse spoorwegen, via Transitous.")
