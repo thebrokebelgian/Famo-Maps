@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Tijdelijk, zie .github/workflows/proef.yml
+set -u
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+P=be.thebrokebelgian.famomaps
+echo no | avdmanager create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force >/dev/null
+emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 >/tmp/emu.log 2>&1 &
+adb wait-for-device
+for _ in $(seq 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+adb shell settings put global window_animation_scale 0
+adb install -r app/build/outputs/apk/debug/app-debug.apk | tail -1
+foto() { adb exec-out screencap -p > "/tmp/$1.png"; python3 -m pip -q install pillow >/dev/null 2>&1; python3 - "$1" <<'P'
+import sys,base64,io
+from PIL import Image
+n=sys.argv[1]; i=Image.open(f'/tmp/{n}.png').convert('RGB'); i=i.resize((i.width*430//i.width,i.height*430//i.width)); b=io.BytesIO(); i.save(b,'JPEG',quality=60)
+s=base64.b64encode(b.getvalue()).decode()
+for k in range(0,len(s),4000): print(f'FOTO {n} {s[k:k+4000]}')
+P
+}
+adb shell "run-as $P mkdir -p shared_prefs"
+adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < tools/proef.xml
+adb logcat -c
+adb shell am start -W -n $P/.MainActivity | tail -3
+sleep 25; adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION || true
+foto start
+read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
+adb shell input tap $((W/2)) $((H/2)); sleep 4; foto tik
+sleep 12; foto later
+echo "proces: $(adb shell pidof $P)"
+adb logcat -d -v brief | grep -E "AndroidRuntime|F/DEBUG|F/libc|chromium|WebView|famomaps" | grep -v "D/" | tail -150
