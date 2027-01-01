@@ -56,7 +56,7 @@ adb shell pm grant $P android.permission.ACCESS_FINE_LOCATION; adb shell pm gran
 plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; done; }
 sed 's/<map>/<map><string name="ovdelen">LIVE<\/string><boolean name="ovlaag" value="true" \/><boolean name="reviews" value="false" \/>/; s/zaken" value="true"/zaken" value="false"/; s/51.0533258;3.7216806;17.6/51.2172;4.4211;15/' tools/proef.xml > /tmp/spoor.xml
 adb shell settings put global auto_time_zone 0; adb shell cmd alarm set-timezone Europe/Brussels; adb shell service call alarm 3 s16 Europe/Brussels >/dev/null; adb shell date
-begin /tmp/spoor.xml; tikop "Trein zoeken"; sleep 4; tikop Treinnummer; sleep 2; adb shell input text S32; sleep 12; foto treinen; tikop S32; sleep 14; foto kaart; tikop Haltes; sleep 5; foto haltes; sleep 20; adb shell input swipe 540 1500 540 700 400; sleep 2; foto onder; leeft "trein over middernacht"
+begin /tmp/spoor.xml; tik 215 85; sleep 3; adb shell input text Kalmthout; sleep 9; foto zoek; deel "Station"; sleep 6; tikop Vertrektijden; sleep 15; foto bord; deel "Essen"; sleep 6; foto eerst; sleep 24; foto haltes; adb shell input swipe 540 1500 540 700 400; sleep 2; foto onder; leeft "trein over middernacht"
 adb logcat -d -v brief | grep -E "FamoSpoor|FamoRoute" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
