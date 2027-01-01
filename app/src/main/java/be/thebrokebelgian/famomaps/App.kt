@@ -314,8 +314,14 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         if (ui.base == BaseMap.TOPO) Parts(Relief.entries, ui.relief, { it.label }, { accent }, ui::flip)
         HorizontalDivider(color = line)
-        ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten en fietspaden", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
-        if (ui.cycle.on) Parts(Cycle.entries, ui.cycle.shown, { it.label }, { tint(if (it == Cycle.NODES) MapStyle.nodeColor(night) else MapStyle.cycleColor(night)) }) { ui.pickCycle(ui.cycle.flip(it)) }
+        ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten, fietspaden en Velo", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
+        if (ui.cycle.on) {
+            // Twee per rij: met drie naast elkaar passen de namen niet.
+            Cycle.entries.chunked(2).forEach { row ->
+                Parts(row, ui.cycle.shown, { it.label }, { when (it) { Cycle.NODES -> tint(MapStyle.nodeColor(night)); Cycle.PATHS -> tint(MapStyle.cycleColor(night)); Cycle.VELO -> Color(0xFF000000 or VeloLevel.EMPTY.color.toLong()) } }) { ui.pickCycle(ui.cycle.flip(it)) }
+            }
+            if (Cycle.VELO in ui.cycle.shown) VeloLegend()
+        }
         ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen en haltes in de Benelux", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.entries)) }
         if (ui.ov.on) Parts(Ov.entries, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) }
         ToggleRow("Spoorweglaag", ui.rail, "Sporen, snelheid en seinen", framed = false, leading = { LayerIcon(Glyph.RAIL, Famo.Rail) }, onChange = ui::showRail)
@@ -335,8 +341,6 @@ private fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         ToggleRow("Rijdende treinen", ui.tracker.on, "Berekend uit dienstregeling en vertraging", framed = false, leading = { LayerIcon(Glyph.TRAIN, accent) }, onChange = ui.tracker::show)
         if (ui.tracker.on) TrainLegend()
-        ToggleRow("Velo Antwerpen", ui.velo.on, "Fietsen en vrije plaatsen per station", framed = false, leading = { LayerIcon(Glyph.BIKE, Color(0xFF000000 or VeloLevel.EMPTY.color.toLong())) }, onChange = ui.velo::show)
-        if (ui.velo.on) VeloLegend()
     }
 }
 

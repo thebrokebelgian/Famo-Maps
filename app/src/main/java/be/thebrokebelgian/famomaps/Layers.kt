@@ -1,6 +1,6 @@
 package be.thebrokebelgian.famomaps
 
-enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden") }
+enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Velo Antwerpen") }
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus") }
 enum class Relief(val label: String) { SHADE("Reliëfschaduw"), LINES("Hoogtelijnen") }
 

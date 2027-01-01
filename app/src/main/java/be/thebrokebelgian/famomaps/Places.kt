@@ -128,16 +128,15 @@ class Store(context: Context) {
     var cycle: Pick<Cycle>
         get() = setOfNotNull(Cycle.PATHS.takeIf { prefs.getBoolean("fietspaden", true) }, Cycle.NODES.takeIf { prefs.getBoolean("knooppunten", false) })
             .let { old -> Pick(prefs.getBoolean("fietslaag", old.isNotEmpty()), parts<Cycle>("fietsdelen") ?: old) }
-        set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).apply()
+            // In versie 0.7.0 was Velo een eigen laag.
+            .let { if (!prefs.getBoolean("velo", false)) it else Pick(true, it.shown + Cycle.VELO) }
+        set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).remove("velo").apply()
     var ov: Pick<Ov>
         get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.entries.toSet())
         set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).apply()
     var relief: Set<Relief>
         get() = parts<Relief>("relief") ?: Relief.entries.toSet()
         set(v) = prefs.edit().putString("relief", text(v)).apply()
-    var velo: Boolean
-        get() = prefs.getBoolean("velo", false)
-        set(v) = prefs.edit().putBoolean("velo", v).apply()
     var trains: Boolean
         get() = prefs.getBoolean("treinen", false)
         set(v) = prefs.edit().putBoolean("treinen", v).apply()

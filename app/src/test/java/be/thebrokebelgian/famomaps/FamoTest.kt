@@ -143,7 +143,7 @@ class FamoTest {
     }
 
     @Test fun laagOnthoudtHaarOnderdelen() {
-        val both = Pick(true, Cycle.entries.toSet())
+        val both = Pick(true, setOf(Cycle.NODES, Cycle.PATHS))
         assertEquals(Pick(true, setOf(Cycle.PATHS)), both.flip(Cycle.NODES))
         val off = both.flip(Cycle.NODES).flip(Cycle.PATHS)
         assertEquals("het laatste uitzetten zet de laag uit", emptySet<Cycle>(), off.shown); assertFalse(off.on)

@@ -29,9 +29,9 @@ import okhttp3.Request
 import org.json.JSONException
 
 /** Houdt bij hoe vol de stations van Velo Antwerpen zijn, zolang de laag aan staat en Antwerpen in beeld is. */
-class Velo(private val scope: CoroutineScope, private val control: MapControl, private val store: Store, private val say: (String) -> Unit) {
+class Velo(private val scope: CoroutineScope, private val control: MapControl, on: Boolean, private val say: (String) -> Unit) {
     private val net = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
-    var on by mutableStateOf(store.velo); private set
+    var on by mutableStateOf(on); private set
     /** Waar de stations staan verandert zelden: één keer per sessie is genoeg. */
     private var places: List<VeloPlace>? = null
     private var docks = emptyList<VeloDock>()
@@ -40,7 +40,7 @@ class Velo(private val scope: CoroutineScope, private val control: MapControl, p
     private var failed = false
     private var job: Job? = null
 
-    fun show(v: Boolean) { on = v; store.velo = v; failed = false; triedAt = 0; if (v) control.velo(docks) else { job?.cancel(); control.velo(emptyList()) } }
+    fun show(v: Boolean) { if (v == on) return; on = v; failed = false; triedAt = 0; if (v) control.velo(docks) else { job?.cancel(); control.velo(emptyList()) } }
 
     /** Om de paar seconden, zolang de kaart zichtbaar is. */
     fun tick() {
