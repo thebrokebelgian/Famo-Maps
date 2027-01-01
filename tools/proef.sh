@@ -30,8 +30,8 @@ adb logcat -G 16M; adb logcat -c
 read -r W H < <(adb shell wm size | sed 's/.*: //; s/x/ /' | tr -d '\r')
 tik() { adb shell input tap $(($1*W/430)) $(($2*H/955)); }
 # begin <naam> <prefs-bestand>: start opnieuw met andere instellingen
-begin() { adb shell am force-stop $P; adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < "$1"; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 22; V=$(adb shell pidof $P); }
-leeft() { [ "$(adb shell pidof $P)" = "$V" ] && echo "STAP $1: in orde" || echo "STAP $1: GECRASHT"; }
+begin() { adb shell am force-stop $P; adb shell "run-as $P sh -c 'cat > shared_prefs/famo.xml'" < "$1"; for _ in 1 2 3; do adb shell am start -W -n $P/.MainActivity | tr "\n" " " | sed "s/^/STAP start: /"; echo; sleep 22; V=$(adb shell pidof $P); [ -n "$V" ] && break; done; }
+leeft() { [ -n "$V" ] && [ "$(adb shell pidof $P)" = "$V" ] && echo "STAP $1: in orde" || echo "STAP $1: GECRASHT"; }
 sed 's/<map>/<map><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/zonder.xml
 sed 's/<map>/<map><boolean name="driedee" value="true" \/>/' tools/proef.xml > /tmp/3d.xml
 # tikop <tekst>: tik op wat er op het scherm zo heet
@@ -53,7 +53,8 @@ m=[x for x in re.findall(r"<node[^>]*>",sys.stdin.read()) if sys.argv[1] in x]
 b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[0]) if m else None
 print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
 trein() { begin /tmp/trein.xml; tikop "Trein zoeken"; sleep 4; tikop Treinnummer; sleep 1; adb shell input text "$1"; sleep 14; foto "l$3"; deel "$2"; sleep 14; tikop Haltes; sleep 4; foto "h$3"; leeft "$1"; }
-trein IC "text=\"IC " 1; trein S1 "text=\"S1" 2; trein EST "text=\"E" 3; trein ICE "text=\"ICE" 4
+adb shell input keyevent 3; sleep 5
+trein IC%s2 "text=\"bij" 1; trein S1 "text=\"bij" 2; trein EST "text=\"bij Antwerpen" 3; trein ICE "text=\"bij Li" 4
 adb logcat -d -v brief | grep -E "FamoVerkeer|FamoRoute|FamoGoogle" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
