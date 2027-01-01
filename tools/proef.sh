@@ -46,9 +46,13 @@ plaats() { for _ in 1 2 3; do adb emu geo fix "$1" "$2" >/dev/null; sleep 1; don
 naar() { tik 215 85; sleep 3; adb shell input text "$1"; sleep 7; tik 215 165; sleep 6; tikop Route; }
 sed 's/<map>/<map><string name="vervoer">CAR<\/string><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/auto.xml
 sed 's/<map>/<map><string name="vervoer">TRANSIT<\/string><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/ov.xml
-zaak() { begin tools/proef.xml; tik 215 85; sleep 3; adb shell input text "$1"; sleep 7; tik 215 165; sleep 26; foto "z$2"; leeft "$1"; }
-begin tools/proef.xml; tik 81 257; sleep 18; foto spatie; leeft "celtic"
-zaak "McDonalds%sKorenmarkt" 1; zaak "Panos%sGent" 2; zaak "Kruidvat%sGent" 3; zaak "Delhaize%sGent" 4; zaak "Pizza%sHut%sGent" 5
+sed 's/<map>/<map><string name="ovdelen">LIVE<\/string><boolean name="ovlaag" value="true" \/><boolean name="reviews" value="false" \/>/' tools/proef.xml > /tmp/trein.xml
+deel() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | python3 -c '
+import re,sys
+m=[x for x in re.findall(r"<node[^>]*>",sys.stdin.read()) if sys.argv[1] in x]
+b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[0]) if m else None
+print(*( ((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2) if b else ("0","0")))' "$1" > /tmp/plek; read -r X Y < /tmp/plek; [ "$X" = 0 ] && echo "STAP niet gevonden: $1" || adb shell input tap $X $Y; }
+begin /tmp/trein.xml; tikop "Trein zoeken"; sleep 15; foto zoek; deel "ES 4"; sleep 15; foto kaart; tikop Haltes; sleep 5; foto haltes; leeft "haltelijst"
 adb logcat -d -v brief | grep -E "FamoVerkeer|FamoRoute|FamoGoogle" | sed 's/^/STAP /' | head -20
 echo "klaar: $(date +%T)"; echo "proces: $(adb shell pidof $P)"
 echo "== crash"; adb logcat -b crash -d -v brief | tail -90
