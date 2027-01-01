@@ -167,6 +167,25 @@ class TrainFeed {
         return trip(id?.getString("tripId") ?: return null)
     }
 
+    /**
+     * Zoekt sporen op voor haltes waar de eigen gegevens van de trein er geen geven. Dezelfde trein staat daar vaak nog eens op het bord,
+     * uit de gegevens van een andere vervoerder die het spoor wel kent. Het nummer en het uur moeten kloppen.
+     */
+    suspend fun tracks(t: Train, now: Instant): Map<Int, String> {
+        val number = t.number ?: return emptyMap()
+        val out = HashMap<Int, String>()
+        for ((i, s) in t.stops.withIndex()) {
+            val time = s.plannedDeparture ?: s.plannedArrival ?: continue
+            if (s.track != null || time < now.minusSeconds(1800) || time > now.plusSeconds(16 * 3600)) continue
+            val last = s.plannedDeparture == null
+            val url = "$ROOT/stoptimes".toHttpUrl().newBuilder().addQueryParameter("center", "%.5f,%.5f".format(Locale.ROOT, s.at.lat, s.at.lon)).addQueryParameter("radius", "350").addQueryParameter("n", "40")
+                .addQueryParameter("time", time.plusSeconds(if (last) 300 else -300).truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("mode", Ride.TRAIN.modes!!).addQueryParameter("language", "nl")
+                .apply { if (last) { addQueryParameter("arriveBy", "true"); addQueryParameter("direction", "EARLIER") } }.build()
+            try { Transit.trackOf(withContext(Dispatchers.Default) { Transit.departures(get(url), merge = false) }, number, time)?.let { out[i] = it } } catch (_: IOException) { } catch (_: org.json.JSONException) { }
+        }
+        return out
+    }
+
     /** Zoekt een rijdende trein op naam of nummer, in de Benelux en omstreken en bij alle internationale treinen. */
     suspend fun find(text: String, now: Instant): List<Train> {
         val wanted = text.filter { it.isLetterOrDigit() }.uppercase()

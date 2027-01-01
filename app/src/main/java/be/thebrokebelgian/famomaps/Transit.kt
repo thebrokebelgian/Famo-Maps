@@ -154,10 +154,15 @@ class Transit {
             // Wit en bijna wit zijn als lijn op de kaart onzichtbaar.
             ?.takeIf { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) in 40..690 } ?: ride.color
 
-        fun departures(json: String): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
+        /** Het spoor van trein [number] die hier rond [time] staat, als alle bronnen die hem kennen hetzelfde spoor geven. */
+        fun trackOf(all: List<Departure>, number: String, time: Instant): String? = all.filter { d -> d.halt.track != null && (d.number == number || d.line.endsWith(" $number")) && (d.halt.planned ?: d.halt.time)?.let { Duration.between(it, time).abs().seconds <= 240 } == true }
+            .map { it.halt.track!! }.distinct().singleOrNull()
+
+        /** Met [merge] staat een trein die uit twee bronnen komt er maar één keer in. */
+        fun departures(json: String, merge: Boolean = true): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
             val ride = Ride.of(o.getString("mode"))
             Departure(ride, line(o, ride), o.text("headsign") ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
-        }.filter { it.halt.time != null }.sortedBy { it.halt.time }.let(::unique)
+        }.filter { it.halt.time != null }.sortedBy { it.halt.time }.let { if (merge) unique(it) else it }
 
         /**
          * Dezelfde trein komt soms uit twee bronnen, bijvoorbeeld de Duitse en de Nederlandse, elk met een eigen naam voor het eindpunt.

@@ -127,7 +127,7 @@ private fun StopList(ui: Ui, t: Train, spot: Spot?, tint: Color, ride: Ride = Ri
 fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Train) -> Unit) {
     var t by remember { mutableStateOf<Train?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    WhileVisible(Unit) { while (true) { try { t = ui.trip(d); problem = null } catch (e: IOException) { if (t == null) problem = e.message }; delay(60_000) } }
+    WhileVisible(Unit) { while (true) { try { val fresh = ui.trip(d); if (t == null) t = fresh; t = if (d.ride == Ride.TRAIN) ui.tracks(fresh) else fresh; problem = null } catch (e: IOException) { if (t == null) problem = e.message }; delay(60_000) } }
     val train = t
     androidx.activity.compose.BackHandler(onBack = onBack)
     LiquidModal("${d.line} naar ${d.towards.ifEmpty { train?.stops?.last()?.name ?: "?" }}", onBack, if (d.ride == Ride.TRAIN) "Op de kaart" else null, { train?.let(onMap) }, enabled = train != null, dismiss = "Terug") {

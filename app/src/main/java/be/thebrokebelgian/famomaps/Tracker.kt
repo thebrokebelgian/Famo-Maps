@@ -162,6 +162,21 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         v.live(t.id, perrons.goVolta(t))
     }
 
+    private class Found(val at: Long, val tracks: Map<Int, String>)
+    private val sporen = HashMap<String, Found>()
+    private fun known(t: Train, f: Found?): Train = if (f == null || f.tracks.isEmpty()) t else t.copy(t.stops.mapIndexed { i, s -> if (s.track == null && i in f.tracks) s.copy(track = f.tracks[i]) else s })
+    /** Vult ontbrekende sporen aan uit de borden van de stations, hoogstens om het kwartier. */
+    suspend fun tracks(t: Train): Train {
+        if (t.stops.none { it.track == null }) return t
+        val old = sporen[t.id]
+        if (old != null && System.currentTimeMillis() - old.at < 900_000) return known(t, old)
+        val fresh = Found(System.currentTimeMillis(), feed.tracks(t, Instant.now()))
+        android.util.Log.i("FamoSpoor", "${t.line}: ${t.stops.count { it.track == null }} haltes zonder spoor, ${fresh.tracks.size} gevonden")
+        if (sporen.size > 50) sporen.clear()
+        sporen[t.id] = fresh
+        return known(t, fresh)
+    }
+
     /** Een volledige rit met alle haltes, ook als ze nog moet vertrekken. */
     suspend fun full(id: String, train: Boolean): Train = try { feed.trip(id).let { if (train) direct.ride(it) ?: direct.abroad(it) else direct.local(it) } } catch (_: JSONException) { throw RouteError("Van deze rit kennen we de haltes niet.") }
         catch (e: RouteError) { throw e } catch (e: IOException) { throw RouteError(if (Net.offline(e)) "Zonder internet kan ik de haltes niet ophalen." else "De treinserver antwoordt niet. Probeer het zo dadelijk opnieuw.") }
@@ -172,7 +187,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         refreshedAt = System.currentTimeMillis()
         refreshing = scope.launch {
             // Lukt het niet, dan rijdt de trein verder volgens de laatste tijden die we hebben.
-            try { val full = feed.trip(t.id).let { direct.ride(it) ?: direct.abroad(known(it)) }; if (chosen?.id == t.id) { chosen = full; control.showTrain(full) } } catch (_: IOException) { } catch (_: JSONException) { }
+            try { val full = feed.trip(t.id).let { direct.ride(it) ?: direct.abroad(known(it)) }; if (chosen?.id == t.id) { chosen = known(full, sporen[t.id]); control.showTrain(full); tracks(full).let { if (chosen?.id == t.id) chosen = it } } } catch (_: IOException) { } catch (_: JSONException) { }
         }
     }
 

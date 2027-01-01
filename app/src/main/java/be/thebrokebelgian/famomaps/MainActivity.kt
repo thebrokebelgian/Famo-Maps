@@ -291,6 +291,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     /** De hele rit achter een rij op het vertrekbord, met sporen en vertraging. */
     suspend fun trip(d: Departure): Train = tracker.full(d.trip ?: throw RouteError("Van deze rit kennen we de haltes niet."), d.ride == Ride.TRAIN)
+    suspend fun tracks(t: Train): Train = tracker.tracks(t)
     /** Toont een trein met zijn volledige traject op de kaart. */
     fun showTrip(t: Train, density: Float) {
         tab = Tab.MAP; select(null); tracker.choose(t, false)

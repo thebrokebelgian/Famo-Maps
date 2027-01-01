@@ -112,4 +112,12 @@ class TransitTest {
         val u = Perrons.url("8893120", Instant.parse("2026-12-31T23:30:00Z"), true)
         assertEquals("BE.NMBS.008893120", u.queryParameter("id")); assertEquals("010127", u.queryParameter("date")); assertEquals("0030", u.queryParameter("time")); assertEquals("arrival", u.queryParameter("arrdep"))
     }
+
+    @Test fun spoorUitEenAndereBron() {
+        val at = Instant.parse("2027-01-02T08:21:00Z")
+        fun d(line: String, number: String, track: String?, time: Instant = at) = Departure(Ride.TRAIN, line, "Brussel", 0, Halt("Eindhoven", Point(51.44, 5.48), track, time, time), false, false, number)
+        assertEquals("3", Transit.trackOf(listOf(d("ES 400", "400", null), d("INT 400", "400", "3"), d("IC 3521", "3521", "5")), "400", at))
+        assertNull("twee bronnen spreken elkaar tegen", Transit.trackOf(listOf(d("ES 400", "400", "1"), d("INT 400", "400", "3")), "400", at))
+        assertNull("ander uur", Transit.trackOf(listOf(d("IC 400", "400", "3", at.plusSeconds(3600))), "400", at))
+    }
 }

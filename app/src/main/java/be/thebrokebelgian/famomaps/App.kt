@@ -130,8 +130,11 @@ fun FamoApp(ui: Ui) {
         BackHandler(ui.tab == Tab.MAP && ui.selected != null) { ui.select(null) }
         BackHandler(ui.tab == Tab.MAP && ui.plan != null) { ui.closePlan() }
         BackHandler(searching) { focus.clearFocus(); searching = false; ui.field = null }
-        // Terug stopt de navigatie, niet de app.
-        BackHandler(ui.tab == Tab.MAP && Nav.state != null) { ui.stopNavigation() }
+        // Terug stopt de navigatie, niet de app, en pas na een bevestiging. Ben je er al, dan hoeft die vraag niet.
+        BackHandler(ui.tab == Tab.MAP && Nav.state != null) {
+            if (Nav.state?.progress?.arrived == true) ui.stopNavigation()
+            else overlay.show { ConfirmModal("Navigatie stoppen?", "Je bent onderweg naar ${Nav.state?.target?.name ?: "je bestemming"}.", "Stoppen", overlay::close, "Doorgaan") { ui.stopNavigation() } }
+        }
         BackHandler(overlay.content != null) { overlay.close() }
     }
 }
