@@ -34,13 +34,10 @@ beeld() { adb shell am force-stop $P; printf '%s' "<?xml version='1.0' encoding=
 A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'; F='<boolean name="fietslaag" value="true" /><string name="fietsdelen">VELO</string>'
 ronde() { beeld "$@"; n=$((n+1)); [ -n "$(adb shell pidof $P)" ] || { weg=$((weg+1)); echo "WEG: $1"; adb logcat -b crash -d | tail -30 | cut -c1-200; adb logcat -b events -d | grep famomaps | grep -E "am_|wm_finish|wm_destroy" | tail -14 | cut -c1-200; adb logcat -b main,system -d | grep -iE "famomaps|lowmemory|lmkd|ActivityManager|libc " | grep -v SearchTarget | tail -25 | cut -c1-220; }; adb logcat -b crash -c; adb logcat -b events -c; }
 n=0; weg=0
-traag() { adb logcat -d | grep -E "FamoWaak|Skipped [0-9]+ frames|Davey|am_anr" | grep -v "$(printf 'x\bx')" | cut -c1-420 | tail -${2:-14}; adb logcat -c; }
-W=25
-foto() { :; }
-ronde a-kaal "51.215;4.43;12.2" ''; traag a 20
-ronde b-kaal "51.215;4.43;12.2" ''; traag b
-ronde c-auto "51.05;4.35;9.3" "$A"; traag c
-ronde d-trein "51.18;4.30;11.3" "$T"; traag d
-ronde e-fiets "50.847;4.355;13.6" "$F"; traag e
-ronde f-alles "51.05;4.35;9.3" "$A$T$F"; traag f
+B='<boolean name="ovlaag" value="true" /><string name="ovdelen">BUS,BOAT</string><boolean name="veren" value="true" />'
+W=40
+ronde a-opwarmen "50.8352;4.3345;15.5" "$B"
+ronde b-midi "50.8352;4.3345;15.5" "$B"
+ronde c-antwerpen "51.2205;4.4080;13.3" "$B"
+ronde d-zaventem "50.8990;4.4820;14.5" "$B"
 echo "starts: $n, weg: $weg"
