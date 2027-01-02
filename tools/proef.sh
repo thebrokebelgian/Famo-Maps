@@ -29,12 +29,13 @@ for t in sys.argv[1:]:
         b=re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",m[-1]); print((int(b[1])+int(b[3]))//2,(int(b[2])+int(b[4]))//2); break' "$@"); [ -n "$XY" ] && { adb shell input tap $XY; echo "getikt: $* ($(date +%T))"; return 0; }; sleep 2; done; echo "NIET GEVONDEN: $*"; return 1; }
 echo "VOOR: $(versie)"
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 12; foto a-melding
-W=10 tik Bijwerken || { tik Instellingen; for _ in 1 2 3 4 5 6; do adb shell input swipe 500 1800 500 400 200; done; sleep 2; foto a2-instellingen; tik "Nu kijken"; tik Bijwerken; }
-sleep 3; foto b-downloaden
-W=60 tik Toelaten; sleep 3; foto c-toelaten
-adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell input keyevent BACK; sleep 2
-adb shell am start -n $P/.MainActivity >/dev/null; sleep 6; foto d-vraag
-W=20 tik Update Install UPDATE INSTALL; sleep 2
+W=10 tik Bijwerken; sleep 3; foto b-downloaden
+W=60 tik Toelaten; sleep 3
+adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell input keyevent BACK; sleep 7; foto d-vraag
+# Veeg de vraag van Android weg en roep ze opnieuw op.
+adb shell input keyevent BACK; sleep 3; foto d2-geannuleerd
+W=6 tik Bijwerken "Vraag opnieuw tonen"; sleep 6; foto d3-opnieuw
+W=12 tik Update Install UPDATE INSTALL; sleep 2
 for _ in $(seq 40); do V=$(versie); case "$V" in *versionName=0.9*) sleep 3;; *) break;; esac; done
-echo "NA: $(versie)"; foto e-na
+echo "NA: $(versie)"; foto e-na; adb shell am start -W -n $P/.MainActivity | tail -3; sleep 8; foto f-open; echo "leeft: $(adb shell pidof $P)"
 adb logcat -d | grep -E "PackageInstaller|INSTALL_|AndroidRuntime.*(FATAL|Exception)|FamoUpdate" | cut -c1-220 | tail -25
