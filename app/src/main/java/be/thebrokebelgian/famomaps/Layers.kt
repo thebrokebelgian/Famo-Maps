@@ -1,6 +1,6 @@
 package be.thebrokebelgian.famomaps
 
-enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Velo Antwerpen") }
+enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"), VELO("Deelfietsen") }
 /** Bij [TRAIN] horen ook de rijdende treinen. Die en [BOAT], de boten in Antwerpen, tekent [MapControl] zelf; de rest staat in de kaartstijl. */
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus"), BOAT("Veer en waterbus");
     companion object { val LINES = listOf(TRAIN, TRAM, BUS) }

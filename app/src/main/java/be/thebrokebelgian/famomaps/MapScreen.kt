@@ -98,7 +98,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             visibility(s, shown ?: look)
             flow(s)
             routes(s)
-            velo(s)
+            bikes(s)
             boats(s)
             trains(s)
             pin(s)
@@ -213,7 +213,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
             val p = it.geometry() as org.maplibre.geojson.Point
             val s = m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude()))
-            // Een Velo-station gaat voor op de winkel ernaast: die laag zet je enkel daarvoor aan.
+            // Een station met deelfietsen gaat voor op de winkel ernaast: die laag zet je enkel daarvoor aan.
             PointF(s.x - c.x, s.y - c.y).length() - if (it.text("stand") != null) 2 * r else 0f
         }
         onTap(hit?.let {
@@ -274,15 +274,15 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         }
     }
 
-    // Velo Antwerpen
-    private var docks = emptyList<VeloDock>()
-    fun velo(all: List<VeloDock>) {
+    // Deelfietsen
+    private var docks = emptyList<BikeDock>()
+    fun bikes(all: List<BikeDock>) {
         if (all.isEmpty() && docks.isEmpty()) return
         docks = all
-        map?.style?.takeIf { it.isFullyLoaded }?.let(::velo)
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::bikes)
     }
 
-    private fun velo(style: Style) {
+    private fun bikes(style: Style) {
         // Van ver een gekleurde stip, dichterbij een ring die zo vol is als het station, met het aantal fietsen erin.
         docks.map { Triple(ring(it), it.level, it.eighths) }.distinct().forEach { (id, level, eighths) -> if (style.getImage(id) == null) style.addImage(id, drawDock(level, eighths)) }
         val all = FeatureCollection.fromFeatures(docks.map { d ->
@@ -294,7 +294,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         if (source != null) { source.setGeoJson(all); return }
         if (docks.isEmpty()) return
         style.addSource(GeoJsonSource(VELO, all))
-        VeloLevel.entries.forEach { style.addImage("$VELO-${it.name}", drawDock(it, null)) }
+        BikeLevel.entries.forEach { style.addImage("$VELO-${it.name}", drawDock(it, null)) }
         val layer = SymbolLayer(VELO, VELO).withProperties(
             PropertyFactory.iconImage(Expression.step(Expression.zoom(), Expression.get("stip"), Expression.stop(13, Expression.get("ring")))),
             PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(9, .4f), Expression.stop(12.9f, .8f), Expression.stop(13, .8f), Expression.stop(15, 1f))),
@@ -338,9 +338,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             c.drawPath(path, p)
         }
     }
-    private fun ring(d: VeloDock) = "$VELO-${d.level.name}-${d.eighths}"
+    private fun ring(d: BikeDock) = "$VELO-${d.level.name}-${d.eighths}"
     /** Ring met [eighths] achtsten gevuld, of een volle stip als dat null is. */
-    private fun drawDock(level: VeloLevel, eighths: Int?): android.graphics.Bitmap {
+    private fun drawDock(level: BikeLevel, eighths: Int?): android.graphics.Bitmap {
         val d = context.resources.displayMetrics.density
         val color = 0xFF000000.toInt() or level.color
         val size = Math.round((if (eighths == null) 16 else 32) * d)

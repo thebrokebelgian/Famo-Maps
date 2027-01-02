@@ -13,49 +13,60 @@ import kotlin.math.hypot
  * Het spoornet uit OpenStreetMap (zie tools/rails.py). Voor sommige treinen geeft de bron tussen twee haltes enkel een rechte lijn, soms tientallen
  * kilometers lang. Dan zoeken we hier de weg over de sporen, zodat de trein niet over de stad zweeft.
  */
-class Rails(private val nodes: List<Point>, private val edges: List<Edge>) {
-    class Edge(val a: Int, val b: Int, val line: List<Point>) { val length: Double = (1 until line.size).sumOf { Geo.metres(line[it - 1], line[it]) } }
+class Rails private constructor(private val from: IntArray, private val to: IntArray, /** Waar de punten van elke tak beginnen. */ private val first: IntArray, private val ys: IntArray, private val xs: IntArray, nodes: Int) {
+    // Alles in platte rijen getallen: als losse objecten nam dit net vijf keer zoveel geheugen.
+    private val length = DoubleArray(from.size) { e -> var m = 0.0; for (k in first[e] + 1 until first[e + 1]) m += Geo.metres(at(k - 1), at(k)); m }
+    private val outStart = IntArray(nodes + 1)
+    private val out = IntArray(from.size * 2)
+    /** Vak op de kaart en tak samen in een getal, gesorteerd. */
+    private val cells: LongArray
 
-    private val out = Array(nodes.size) { ArrayList<Int>(3) }
-    private val cells = HashMap<Long, MutableList<Int>>()
-    private fun cell(p: Point, x: Int = 0, y: Int = 0) = (floor(p.lat * 100).toLong() + x) * 100_000 + floor(p.lon * 65).toLong() + y
+    private fun at(k: Int) = Point(ys[k] / 1e5, xs[k] / 1e5)
+    private fun cell(lat: Double, lon: Double, x: Int = 0, y: Int = 0): Long = ((floor(lat * 100).toLong() + 9000 + x) * 65_536 + floor(lon * 65).toLong() + 20_000 + y) shl 20
 
     init {
-        edges.forEachIndexed { i, e ->
-            out[e.a] += i * 2; out[e.b] += i * 2 + 1
-            val seen = HashSet<Long>()
-            for (k in 1 until e.line.size) {
-                val p = e.line[k - 1]; val q = e.line[k]; val n = (Geo.metres(p, q) / 500).toInt() + 1
-                for (s in 0..n) seen += cell(Point(p.lat + (q.lat - p.lat) * s / n, p.lon + (q.lon - p.lon) * s / n))
+        for (e in from.indices) { outStart[from[e] + 1]++; outStart[to[e] + 1]++ }
+        for (n in 0 until nodes) outStart[n + 1] += outStart[n]
+        val put = outStart.copyOf()
+        for (e in from.indices) { out[put[from[e]]++] = e * 2; out[put[to[e]]++] = e * 2 + 1 }
+        var all = LongArray(from.size * 2 + 16); var size = 0
+        for (e in from.indices) {
+            var last = -1L
+            for (k in first[e] + 1 until first[e + 1]) {
+                val p = at(k - 1); val q = at(k); val n = (Geo.metres(p, q) / 500).toInt() + 1
+                for (s in 0..n) { val c = cell(p.lat + (q.lat - p.lat) * s / n, p.lon + (q.lon - p.lon) * s / n) or e.toLong(); if (c != last) { if (size == all.size) all = all.copyOf(size * 2); all[size++] = c; last = c } }
             }
-            seen.forEach { c -> cells.getOrPut(c) { ArrayList() } += i }
         }
+        all.sort(0, size); var kept = 0
+        for (k in 0 until size) if (k == 0 || all[k] != all[k - 1]) all[kept++] = all[k]
+        cells = all.copyOf(kept)
     }
 
     private class Near(val edge: Int, val along: Double, val off: Double)
     private fun near(p: Point, within: Double): List<Near> {
         val found = HashSet<Int>()
-        for (x in -1..1) for (y in -1..1) cells[cell(p, x, y)]?.let(found::addAll)
-        return found.mapNotNull { i -> place(edges[i].line, p).takeIf { it.second <= within }?.let { Near(i, it.first, it.second) } }.sortedBy { it.off }
+        for (x in -1..1) for (y in -1..1) { val c = cell(p.lat, p.lon, x, y); var k = cells.binarySearch(c).let { if (it < 0) -it - 1 else it }; while (k < cells.size && cells[k] shr 20 == c shr 20) found += (cells[k++] and 0xFFFFF).toInt() }
+        return found.mapNotNull { e -> place(e, p).takeIf { it.second <= within }?.let { Near(e, it.first, it.second) } }.sortedBy { it.off }
     }
-    /** Meters langs de lijn en afstand ernaast van het dichtste punt. */
-    private fun place(line: List<Point>, p: Point): Pair<Double, Double> {
-        val ky = 111_195.0; val kx = ky * cos(Math.toRadians(p.lat)); var gone = 0.0; var best = 0.0 to Double.MAX_VALUE
-        for (i in 1 until line.size) {
-            val ax = (line[i - 1].lon - p.lon) * kx; val ay = (line[i - 1].lat - p.lat) * ky; val dx = (line[i].lon - line[i - 1].lon) * kx; val dy = (line[i].lat - line[i - 1].lat) * ky
+    /** Meters langs de tak en afstand ernaast van het dichtste punt. */
+    private fun place(e: Int, p: Point): Pair<Double, Double> {
+        val ky = 111_195.0; val kx = ky * cos(Math.toRadians(p.lat)); var gone = 0.0; var along = 0.0; var best = Double.MAX_VALUE
+        for (k in first[e] + 1 until first[e + 1]) {
+            val ax = (xs[k - 1] / 1e5 - p.lon) * kx; val ay = (ys[k - 1] / 1e5 - p.lat) * ky; val dx = (xs[k] - xs[k - 1]) / 1e5 * kx; val dy = (ys[k] - ys[k - 1]) / 1e5 * ky
             val n = hypot(dx, dy); val f = if (n > 0) (-(ax * dx + ay * dy) / (n * n)).coerceIn(0.0, 1.0) else 0.0
-            val d = hypot(ax + f * dx, ay + f * dy); if (d < best.second) best = gone + f * n to d
+            val d = hypot(ax + f * dx, ay + f * dy); if (d < best) { best = d; along = gone + f * n }
             gone += n
         }
-        return best
+        return along to best
     }
 
     // Een tak in een richting: nummer * 2 vooruit, + 1 achteruit.
-    private fun end(d: Int) = edges[d / 2].let { if (d % 2 == 0) it.b else it.a }
-    private fun leaving(d: Int) = edges[d / 2].line.let { l -> if (d % 2 == 0) Geo.bearing(l[0], l[1]) else Geo.bearing(l[l.size - 1], l[l.size - 2]) }
-    private fun arriving(d: Int) = edges[d / 2].line.let { l -> if (d % 2 == 0) Geo.bearing(l[l.size - 2], l[l.size - 1]) else Geo.bearing(l[1], l[0]) }
+    private fun end(d: Int) = if (d % 2 == 0) to[d / 2] else from[d / 2]
+    private fun last(d: Int) = if (d % 2 == 0) at(first[d / 2 + 1] - 1) else at(first[d / 2])
+    private fun leaving(d: Int) = (d / 2).let { e -> if (d % 2 == 0) Geo.bearing(at(first[e]), at(first[e] + 1)) else Geo.bearing(at(first[e + 1] - 1), at(first[e + 1] - 2)) }
+    private fun arriving(d: Int) = (d / 2).let { e -> if (d % 2 == 0) Geo.bearing(at(first[e + 1] - 2), at(first[e + 1] - 1)) else Geo.bearing(at(first[e] + 1), at(first[e])) }
     private fun run(d: Int, from: Double, to: Double): List<Point> {
-        val line = edges[d / 2].line.let { if (d % 2 == 0) it else it.asReversed() }; val out = ArrayList<Point>(); var gone = 0.0
+        val line = (first[d / 2] until first[d / 2 + 1]).map(::at).let { if (d % 2 == 0) it else it.asReversed() }; val out = ArrayList<Point>(); var gone = 0.0
         for (i in 1 until line.size) {
             val n = Geo.metres(line[i - 1], line[i]); fun at(m: Double) = ((m - gone) / n).coerceIn(0.0, 1.0).let { f -> Point(line[i - 1].lat + (line[i].lat - line[i - 1].lat) * f, line[i - 1].lon + (line[i].lon - line[i - 1].lon) * f) }
             if (n > 0) { if (out.isEmpty() && from <= gone + n) out += at(from); if (out.isNotEmpty()) { if (to <= gone + n) { out += at(to); return out }; out += line[i] } }
@@ -69,17 +80,17 @@ class Rails(private val nodes: List<Point>, private val edges: List<Edge>) {
         val straight = Geo.metres(from, to); val limit = straight * 1.8 + 8000
         val starts = near(from, SNAP).take(8); val goals = near(to, SNAP).take(8)
         if (starts.isEmpty() || goals.isEmpty()) return null
-        fun entry(n: Near, d: Int) = if (d % 2 == 0) n.along else edges[d / 2].length - n.along
+        fun entry(n: Near, d: Int) = if (d % 2 == 0) n.along else length[d / 2] - n.along
         val aim = HashMap<Int, Near>(); for (g in goals) { aim.putIfAbsent(g.edge * 2, g); aim.putIfAbsent(g.edge * 2 + 1, g) }
         val cost = HashMap<Int, Double>(); val before = HashMap<Int, Int>(); val open = PriorityQueue<Triple<Double, Int, Double>>(compareBy { it.first })
         val begin = HashMap<Int, Near>()
-        var best = Double.MAX_VALUE; var last = -1
-        fun finish(d: Int, g: Near, total: Double) { if (total < best) { best = total; last = d } }
+        var best = Double.MAX_VALUE; var final = -1
+        fun finish(d: Int, g: Near, total: Double) { if (total < best) { best = total; final = d } }
         for (s in starts) for (d in listOf(s.edge * 2, s.edge * 2 + 1)) {
             begin[d] = s
             aim[d]?.let { g -> val m = entry(g, d) - entry(s, d); if (m >= 0) finish(d, g, m + (s.off + g.off) * 4) }
-            val c = edges[d / 2].length - entry(s, d) + s.off * 4
-            if (c < (cost[d] ?: Double.MAX_VALUE)) { cost[d] = c; open += Triple(c + Geo.metres(nodes[end(d)], to), d, c) }
+            val c = length[d / 2] - entry(s, d) + s.off * 4
+            if (c < (cost[d] ?: Double.MAX_VALUE)) { cost[d] = c; open += Triple(c + Geo.metres(last(d), to), d, c) }
         }
         var steps = 0
         while (open.isNotEmpty() && steps++ < 300_000) {
@@ -87,22 +98,24 @@ class Rails(private val nodes: List<Point>, private val edges: List<Edge>) {
             if (guess >= best || guess > limit) break
             if (c > cost.getValue(d)) continue
             val course = arriving(d)
-            for (n in out[end(d)]) {
+            val node = end(d)
+            for (slot in outStart[node] until outStart[node + 1]) {
+                val n = out[slot]
                 if (n / 2 == d / 2 || Traffic.turn(leaving(n), course) > BEND) continue
                 aim[n]?.let { g -> val t = c + entry(g, n) + g.off * 4; if (t < best) { finish(n, g, t); before[n + GOAL] = d } }
-                val t = c + edges[n / 2].length
-                if (t < (cost[n] ?: Double.MAX_VALUE)) { cost[n] = t; before[n] = d; open += Triple(t + Geo.metres(nodes[end(n)], to), n, t) }
+                val t = c + length[n / 2]
+                if (t < (cost[n] ?: Double.MAX_VALUE)) { cost[n] = t; before[n] = d; open += Triple(t + Geo.metres(last(n), to), n, t) }
             }
         }
-        if (last < 0 || best > limit) return null
-        val chain = ArrayList<Int>().apply { add(last) }
-        var d: Int? = before[last + GOAL]
+        if (final < 0 || best > limit) return null
+        val chain = ArrayList<Int>().apply { add(final) }
+        var d: Int? = before[final + GOAL]
         // Zit begin en einde op dezelfde tak, dan is er niets voor.
-        if (d == null || begin[last]?.let { b -> entry(aim.getValue(last), last) >= entry(b, last) && edges[last / 2].length >= best } == true) return run(last, entry(begin[last] ?: return null, last), entry(aim.getValue(last), last))
+        if (d == null || begin[final]?.let { b -> entry(aim.getValue(final), final) >= entry(b, final) && length[final / 2] >= best } == true) return run(final, entry(begin[final] ?: return null, final), entry(aim.getValue(final), final))
         while (d != null) { chain += d; d = before[d]; if (chain.size > 20_000) return null }
         chain.reverse()
         val line = ArrayList<Point>()
-        chain.forEachIndexed { i, e -> line += run(e, if (i == 0) entry(begin[e] ?: return null, e) else 0.0, if (i == chain.lastIndex) entry(aim.getValue(e), e) else edges[e / 2].length) }
+        chain.forEachIndexed { i, e -> line += run(e, if (i == 0) entry(begin[e] ?: return null, e) else 0.0, if (i == chain.lastIndex) entry(aim.getValue(e), e) else length[e / 2]) }
         return line.filterIndexed { i, p -> i == 0 || p != line[i - 1] }.takeIf { it.size >= 2 }
     }
 
@@ -144,13 +157,24 @@ class Rails(private val nodes: List<Point>, private val edges: List<Edge>) {
 
         fun read(input: InputStream): Rails = DataInputStream(input.buffered(1 shl 16)).use { d ->
             val magic = ByteArray(4); d.readFully(magic); if (String(magic) != "RLS1") throw IOException("Onbekend bestand")
-            val nodes = List(d.readInt()) { Point(d.readInt() / 1e5, d.readInt() / 1e5) }
+            val n = d.readInt(); val ny = IntArray(n); val nx = IntArray(n); for (i in 0 until n) { ny[i] = d.readInt(); nx[i] = d.readInt() }
             fun number(): Int { var v = 0; var s = 0; while (true) { val b = d.readUnsignedByte(); v = v or ((b and 127) shl s); if (b < 128) break; s += 7 }; return if (v and 1 == 0) v ushr 1 else -((v ushr 1) + 1) }
-            Rails(nodes, List(d.readInt()) {
-                val a = d.readInt(); val b = d.readInt(); val n = number()
-                var y = Math.round(nodes[a].lat * 1e5).toInt(); var x = Math.round(nodes[a].lon * 1e5).toInt()
-                Edge(a, b, ArrayList<Point>(n + 2).apply { add(nodes[a]); repeat(n) { y += number(); x += number(); add(Point(y / 1e5, x / 1e5)) }; add(nodes[b]) })
-            })
+            val count = d.readInt(); val from = IntArray(count); val to = IntArray(count); val first = IntArray(count + 1)
+            var ys = IntArray(count * 7 + 16); var xs = IntArray(ys.size); var size = 0
+            fun add(y: Int, x: Int) { if (size == ys.size) { ys = ys.copyOf(size * 3 / 2); xs = xs.copyOf(size * 3 / 2) }; ys[size] = y; xs[size++] = x }
+            for (e in 0 until count) {
+                from[e] = d.readInt(); to[e] = d.readInt(); var y = ny[from[e]]; var x = nx[from[e]]; first[e] = size; add(y, x)
+                repeat(number()) { y += number(); x += number(); add(y, x) }
+                add(ny[to[e]], nx[to[e]])
+            }
+            first[count] = size
+            Rails(from, to, first, ys.copyOf(size), xs.copyOf(size), n)
+        }
+
+        /** Voor proeven: takken als lijsten punten, met de nummers van hun twee knopen. */
+        internal fun of(nodes: Int, edges: List<Triple<Int, Int, List<Point>>>): Rails {
+            val all = edges.flatMap { it.third }; val first = IntArray(edges.size + 1); edges.forEachIndexed { i, e -> first[i + 1] = first[i] + e.third.size }
+            return Rails(IntArray(edges.size) { edges[it].first }, IntArray(edges.size) { edges[it].second }, first, IntArray(all.size) { Math.round(all[it].lat * 1e5).toInt() }, IntArray(all.size) { Math.round(all[it].lon * 1e5).toInt() }, nodes)
         }
     }
 }
