@@ -79,7 +79,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var cycle by mutableStateOf(store.cycle); private set
     var ov by mutableStateOf(store.ov); private set
     var relief by mutableStateOf(store.relief); private set
-    fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
+    fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; bikes.show(Cycle.VELO in v.shown) }
     fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.TRAIN in v.shown) }
     var auto by mutableStateOf(store.auto); private set
     fun pickAuto(v: Pick<Auto>) { auto = v; store.auto = v; flow.show(v.on) }
@@ -98,7 +98,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
     val tracker by lazy { Tracker(app, viewModelScope, control, Ov.TRAIN in ov.shown, perrons, direct, ::say) }
-    val velo by lazy { Velo(viewModelScope, control, Cycle.VELO in cycle.shown, ::say) }
+    val bikes by lazy { Bikes(viewModelScope, control, Cycle.VELO in cycle.shown, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
     var theme by mutableStateOf(store.theme); private set

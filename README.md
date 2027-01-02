@@ -8,12 +8,12 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëfschaduw en hoogtelijnen, elk apart te kiezen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem brengt je met gewone aanwijzingen naar het eerste knooppunt en zegt daarna enkel nog, vlak voor elk knooppunt, naar welk je verder rijdt. Werkt offline.
-- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), auto (files en meldingen), openbaar vervoer (trein met de rijdende treinen, tram, bus, en het veer en de waterbus in Antwerpen), zaken en plekken. Elk onderdeel is apart aan te klikken.
+- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, deelfietsen), auto (files en meldingen), openbaar vervoer (trein met de rijdende treinen, tram, bus, en het veer en de waterbus in Antwerpen), zaken en plekken. Elk onderdeel is apart aan te klikken.
 - **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland, Luxemburg, Duitsland en Frankrijk. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Namen in Latijns schrift**, overal ter wereld: de naam in ons schrift uit OpenStreetMap als die er is, anders omgezet. Chinese tekens zonder Engelse naam krijgen hun Chinese uitspraak, ook in Japan; Arabisch en Hebreeuws missen de klinkers die ze zelf niet schrijven.
 - **Autolaag**: wegen gekleurd naar hoe vlot het verkeer gaat, per rijrichting, met ongevallen, hindernissen, werken en afsluitingen. Gemeten in Vlaanderen en Nederland, en gemelde files op de Duitse snelwegen.
 - **3D-kaart**: gebouwen in hoogte op elke kaart, met een schuine blik. Aan en uit met de kubus rechts op de kaart.
-- **Velo Antwerpen**, als onderdeel van de fietslaag: alle stations met het aantal fietsen en hoe vol ze zijn, elke minuut ververst. Tik op een station voor de vrije plaatsen. Heeft internet nodig.
+- **Deelfietsen**, als onderdeel van de fietslaag: Velo Antwerpen, Villo!, Blue-bike, vel'OH!, V'lille, Vélib' en systemen in Duitsland en Noord-Frankrijk, met het live aantal fietsen. Tik op een station voor de vrije plaatsen, als de uitbater die doorgeeft. Heeft internet nodig.
 - **Zaken en plekken** uit OpenStreetMap: eten en drinken, winkels, bedrijven en vrije tijd. Tik op een zaak voor openingsuren, adres, telefoon en website (via Nominatim). Zijn er geen uren bekend, dan zoekt een knop ze in je browser op met Qwant.
 - **Navigatie** die meteen start, ook als gps nog zoekt, met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. De app begeleidt je door de hele reis: naar de halte, instappen, uitstappen en overstappen, met stem, en ook op de klok als er geen gps is. Heeft internet nodig.
@@ -48,7 +48,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Perrons.kt` haalt sporen en live vertraging van NMBS-treinen bij iRail, want Transitous mist de meeste.
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
 - `PlaceInfo.kt` vraagt bij een tik de gegevens van een plek op, `OpeningHours.kt` leest openingsuren.
-- `VeloFeed.kt` leest de open gegevens (GBFS) van Velo Antwerpen, `Velo.kt` ververst ze zolang de stad in beeld is.
+- `BikeFeed.kt` leest de open gegevens over deelfietsen, `Bikes.kt` ververst ze zolang er stations in beeld zijn.
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
 - `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.

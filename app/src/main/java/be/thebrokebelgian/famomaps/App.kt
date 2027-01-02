@@ -96,7 +96,7 @@ fun FamoApp(ui: Ui) {
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
     if (ui.auto.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.flow.tick(); delay(1500) } }
-    if (ui.velo.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.velo.tick(); delay(2000) } }
+    if (ui.bikes.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.bikes.tick(); delay(2000) } }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
         Box(Modifier.fillMaxSize()) {
@@ -401,13 +401,13 @@ fun LayersSheet(ui: Ui, onClose: () -> Unit) {
         }
         if (ui.base == BaseMap.TOPO) Parts(Relief.entries, ui.relief, { it.label }, { accent }, ui::flip)
         HorizontalDivider(color = line)
-        ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten, fietspaden en Velo", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
+        ToggleRow("Fietslaag", ui.cycle.on, "Knooppunten, fietspaden en deelfietsen", framed = false, leading = { LayerIcon(Glyph.BIKE, tint(MapStyle.nodeColor(night))) }) { ui.pickCycle(ui.cycle.turn(it, Cycle.entries)) }
         if (ui.cycle.on) {
             // Twee per rij: met drie naast elkaar passen de namen niet.
             Cycle.entries.chunked(2).forEach { row ->
-                Parts(row, ui.cycle.shown, { it.label }, { when (it) { Cycle.NODES -> tint(MapStyle.nodeColor(night)); Cycle.PATHS -> tint(MapStyle.cycleColor(night)); Cycle.VELO -> Color(0xFF000000 or VeloLevel.EMPTY.color.toLong()) } }) { ui.pickCycle(ui.cycle.flip(it)) }
+                Parts(row, ui.cycle.shown, { it.label }, { when (it) { Cycle.NODES -> tint(MapStyle.nodeColor(night)); Cycle.PATHS -> tint(MapStyle.cycleColor(night)); Cycle.VELO -> Color(0xFF000000 or BikeLevel.EMPTY.color.toLong()) } }) { ui.pickCycle(ui.cycle.flip(it)) }
             }
-            if (Cycle.VELO in ui.cycle.shown) VeloLegend()
+            if (Cycle.VELO in ui.cycle.shown) BikeLegend()
         }
         ToggleRow("Auto", ui.auto.on, "Files en meldingen, live", framed = false, leading = { LayerIcon(Glyph.CAR, Color(0xFF000000 or Traffic.Flow.JAM.color.toLong())) }) { ui.pickAuto(ui.auto.turn(it, Auto.entries)) }
         if (ui.auto.on) {
@@ -588,6 +588,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("Belgian Mobility", "Live vertraging van De Lijn en TEC", "https://data.belgianmobility.io"),
             Triple("DeWaterbus en Agentschap MDK", "Dienstregeling van de waterbus en het Sint-Annaveer", "https://dewaterbus.be/pages/dienstregeling"),
             Triple("Velo Antwerpen", "Live aantal fietsen en vrije plaatsen, CC BY 4.0", "https://www.velo-antwerpen.be/nl"),
+            Triple("JCDecaux", "Live aantal fietsen en vrije plaatsen van Villo! en vel'OH!, Licence Ouverte. De andere deelfietsen komen via Transitous", "https://developer.jcdecaux.com"),
             Triple("iRail", "Sporen en live vertraging van NMBS-treinen", "https://irail.be"),
             Triple("Transitous", "Openbaar vervoer, en zoeken naar plaatsen en haltes. Alle vervoerders staan op deze pagina", "https://transitous.org/sources/"),
             Triple("MapLibre Native", "Kaartweergave, BSD", "https://maplibre.org"),
