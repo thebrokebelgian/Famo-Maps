@@ -55,7 +55,7 @@ class Roads(private val context: Context) {
         val q = german.take(12).map { async { jams(it).get() } }; val c = german.take(12).map { async { closed(it).get() } }
         val speed = m.awaitAll(); val news = (t + c).awaitAll(); val files = q.awaitAll()
         if ((speed + news + files).let { it.isNotEmpty() && it.all { x -> x == null } }) return@coroutineScope null
-        withContext(Dispatchers.Default) { Scene(Traffic.strips(lines, HashMap<Int, Traffic.Speed>().apply { speed.forEach { it?.let(::putAll) } }, files.flatMap { it.orEmpty() }), Traffic.signs(news.flatMap { it.orEmpty() }, Instant.now())) }
+        withContext(Dispatchers.Default) { Scene(Traffic.strips(lines.filter { it.within(view) }, HashMap<Int, Traffic.Speed>().apply { speed.forEach { it?.let(::putAll) } }, files.flatMap { it.orEmpty() }), Traffic.signs(news.flatMap { it.orEmpty() }, Instant.now()).filter { view.holds(it.at) }) }
     } }
     private fun jams(road: String) = queues.getOrPut(road) { Kept("files $road", 120_000) { get(Traffic.german(road, "warning")) { Traffic.queues(it.reader().readText()) } } }
     private fun closed(road: String) = shut.getOrPut(road) { Kept("afsluitingen $road", 180_000) { get(Traffic.german(road, "closure")) { Traffic.shut(it.reader().readText()) } } }

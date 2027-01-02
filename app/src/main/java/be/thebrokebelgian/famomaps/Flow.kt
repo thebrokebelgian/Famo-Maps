@@ -26,7 +26,7 @@ class FlowLayer(private val scope: CoroutineScope, private val control: MapContr
     /** Duitse snelwegen die we al vroegen. */
     private var asked = emptySet<String>()
 
-    fun show(v: Boolean) { if (v == on) return; on = v; at = 0; tried = 0; failed = false; asked = emptySet(); if (!v) { job?.cancel(); control.flow(null) } }
+    fun show(v: Boolean) { if (v == on) return; on = v; at = 0; tried = 0; failed = false; asked = emptySet(); if (!v) { job?.cancel(); control.clearFlow() } }
 
     /** Om de paar seconden, zolang de kaart zichtbaar is. */
     fun tick() {
@@ -42,10 +42,11 @@ class FlowLayer(private val scope: CoroutineScope, private val control: MapContr
         if (inside && now - at < 120_000 && asked.containsAll(german)) return
         job = scope.launch {
             val dy = (view.north - view.south) * .4; val dx = (view.east - view.west) * .4
-            val scene = roads.scene(view, german)
+            val wide = Box(view.south - dy, view.west - dx, view.north + dy, view.east + dx)
+            val scene = roads.scene(wide, german)
             if (!on) return@launch
-            if (scene == null) { if (!failed) say("Het live verkeer antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true; if (System.currentTimeMillis() - at > 600_000) control.flow(null); return@launch }
-            failed = false; at = System.currentTimeMillis(); asked = german; box = Box(view.south - dy, view.west - dx, view.north + dy, view.east + dx)
+            if (scene == null) { if (!failed) say("Het live verkeer antwoordt niet. Ik probeer het vanzelf opnieuw."); failed = true; if (System.currentTimeMillis() - at > 600_000) control.clearFlow(); return@launch }
+            failed = false; at = System.currentTimeMillis(); asked = german; box = wide
             control.flow(scene)
         }
     }
