@@ -34,11 +34,13 @@ beeld() { adb shell am force-stop $P; printf '%s' "<?xml version='1.0' encoding=
 A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'; F='<boolean name="fietslaag" value="true" /><string name="fietsdelen">VELO</string>'
 ronde() { beeld "$@"; n=$((n+1)); [ -n "$(adb shell pidof $P)" ] || { weg=$((weg+1)); echo "WEG: $1"; adb logcat -b crash -d | tail -30 | cut -c1-200; adb logcat -b events -d | grep famomaps | grep -E "am_|wm_finish|wm_destroy" | tail -14 | cut -c1-200; adb logcat -b main,system -d | grep -iE "famomaps|lowmemory|lmkd|ActivityManager|libc " | grep -v SearchTarget | tail -25 | cut -c1-220; }; adb logcat -b crash -c; adb logcat -b events -c; }
 n=0; weg=0
-W=35
-ronde a-keulen "50.95;6.90;10.4" "$A"
-ronde b-dusseldorf "51.27;6.78;11.5" "$A"
-adb logcat -d | grep FamoVerkeer | cut -c1-140 | tail -30
+traag() { adb logcat -d | grep -E "FamoWaak|Skipped [0-9]+ frames|Davey|am_anr" | grep -v "$(printf 'x\bx')" | cut -c1-420 | tail -${2:-14}; adb logcat -c; }
+W=25
 foto() { :; }
-W=10
-for r in 1 2 3 4; do timeout 60 adb wait-for-device; ronde auto$r "51.215;4.43;12.2" "$A"; ronde trein$r "51.18;4.30;11.3" "$T"; ronde utrecht$r "52.075;5.09;12.5" "$A$T$F"; ronde parijs$r "48.86;2.35;12.5" "$T$F"; done
-echo "starts: $n, weg: $weg"; adb shell dumpsys meminfo $P | grep -E "TOTAL|Java Heap|Native Heap" | head -4
+ronde a-kaal "51.215;4.43;12.2" ''; traag a 20
+ronde b-kaal "51.215;4.43;12.2" ''; traag b
+ronde c-auto "51.05;4.35;9.3" "$A"; traag c
+ronde d-trein "51.18;4.30;11.3" "$T"; traag d
+ronde e-fiets "50.847;4.355;13.6" "$F"; traag e
+ronde f-alles "51.05;4.35;9.3" "$A$T$F"; traag f
+echo "starts: $n, weg: $weg"

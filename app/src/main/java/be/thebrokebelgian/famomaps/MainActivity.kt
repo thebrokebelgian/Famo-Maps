@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Waak.start()
         Crash.watch(this)
         if (savedInstanceState == null) asked(intent)
         bars(true)
