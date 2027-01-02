@@ -236,7 +236,7 @@ class NavService : Service(), LocationListener {
                 val route = ready.route.await()
                 val s = Nav.state ?: return@launch
                 if (s.route !== state.route) { Nav.state = s.copy(rerouting = false); return@launch }
-                guide = Guide(route, true, if (s.trip == null || last(s.trip)) "Je bent er." else null)
+                guide = Guide(route, true, if (s.trip == null || last(s.trip)) "Je bent er." else null, resumed = true)
                 Nav.state = s.copy(route = route, progress = null, rerouting = false, roads = null, offer = null)
                 watch()
                 say("Nieuwe route.")
