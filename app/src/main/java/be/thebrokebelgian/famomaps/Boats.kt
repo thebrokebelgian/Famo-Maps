@@ -62,7 +62,7 @@ class Boats(json: String) {
     fun departures(at: Point, now: Instant, count: Int): List<Departure> {
         if (piers.none { Geo.metres(it.at, at) < NEAR }) return emptyList()
         return days(now).flatMap(::on).flatMap { s -> s.calls.dropLast(1).filter { (p, t) -> t >= now.minusSeconds(30) && Geo.metres(p.at, at) < NEAR }.map { (p, t) ->
-            Departure(Ride.FERRY, s.line, s.calls.last().first.name, Ride.FERRY.color, Halt(p.name, p.at, null, t, t), false, false, null, s.id) } }.sortedBy { it.halt.time }.take(count)
+            Departure(Ride.FERRY, s.line, s.calls.last().first.name, Ride.FERRY.color, Halt(p.name, p.at, null, t, t), false, false, null, s.id, s.company) } }.sortedBy { it.halt.time }.take(count)
     }
 
     fun owns(trip: String?): Boolean = trip?.startsWith(ID) == true
@@ -134,6 +134,6 @@ class Boats(json: String) {
         private fun walk(a: Point, b: Point) = Math.ceil(Geo.metres(a, b) * DETOUR / 78).toInt()
         /** Wat je moet weten over de uren van [line]. */
         fun note(line: String, day: LocalDate): String = if (line == FERRY) "Gratis, voor voetgangers en fietsers. Uren van het Agentschap MDK; bij drukte vaart het veer doorlopend." + (if (day <= LocalDate.of(2027, 3, 31)) " Tot eind maart 2027 meert het aan bij de Cruiseterminal, vlak bij het Steenplein." else "")
-            else "Uren van DeWaterbus, geldig vanaf 1 november 2026. Je hebt een ticket nodig. Er zijn geen live gegevens."
+            else "Uren van DeWaterbus, geldig vanaf 1 november 2026. Je hebt een ticket nodig."
     }
 }

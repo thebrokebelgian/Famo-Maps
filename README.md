@@ -38,6 +38,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Trip.kt` begeleidt je door een reis met het openbaar vervoer (zonder Android, dus volledig getest), `TripViews.kt` toont de stappen.
 - `Car.kt` zijn de schermen voor Android Auto, `CarMap.kt` tekent er de kaart, `Hearing.kt` doet het inspreken. `Tools.kt` houdt bij wat telefoon en auto delen.
 - `Flow.kt` is de autolaag. `wegen.bin` (van `tools/wegen.sh`) zegt welk stuk weg bij welk meetpunt hoort.
+- `Sites.kt` kent de officiële dienstregeling van vervoerders, voor ritten zonder live gegevens.
 - `Rails.kt` zoekt een weg over het spoor als de bron voor een trein enkel een rechte lijn geeft, met `rails.bin` van `tools/uitstap.sh`.
 - `Live.kt` leest de live bestanden (GTFS-Realtime) van De Lijn, TEC, Nederlandse vervoerders, SNCF en Rijsel. `Direct.kt` legt ze over de tijden van Transitous, dat als back-up dient. De Lijn en TEC mogen zonder sleutel een honderdtal keer per dag bevraagd worden; de app telt mee. MIVB, DB, Parijs en Luxemburg geven hun gegevens enkel met een persoonlijke sleutel; daar blijft Transitous de bron.
 - `Drive.kt` leest autoroutes van Valhalla (server van FOSSGIS). `Traffic.kt` legt er het live verkeer op: meldingen en gemeten snelheden in Vlaanderen (Verkeerscentrum, AWV) en Nederland (NDW), en de files op de Duitse snelwegen (Autobahn GmbH). `Roads.kt` haalt dat op en zoekt een weg rond de files. In Brussel, Wallonië en Frankrijk zijn er geen bruikbare open gegevens. `tools/meetnl.py` maakt de lijst van Nederlandse meetpunten.

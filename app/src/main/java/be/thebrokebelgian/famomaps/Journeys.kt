@@ -165,6 +165,7 @@ fun JourneyModal(ui: Ui, onClose: () -> Unit, onStart: (() -> Unit)? = null) {
         }
         j.rides.mapNotNull { it.company }.distinct().takeIf { it.isNotEmpty() }?.let { Detail("Met ${it.joinToString(", ")}." + if (j.id.startsWith("boot")) "" else " Gegevens via Transitous.") }
         if (j.id.startsWith("boot")) j.rides.forEach { Detail(Boats.note(it.line, j.start.local().toLocalDate()) + " De wandeltijd is een schatting.") }
+        TimetableLinks(j.rides.filter { !it.live }.mapNotNull { it.company }.distinct())
     }
 }
 
@@ -343,6 +344,8 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
             all.isEmpty() -> Text("Hier vertrekt de komende uren niets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 all.filter { it.trip?.startsWith("boot") == true }.map { it.line }.distinct().forEach { Detail(Boats.note(it, LocalDate.now())) }
+                // Bovenaan: onder een bord van veertig rijen zou je ze nooit zien.
+                TimetableLinks(remember(all) { Sites.still(all) })
                 var last = LocalDate.now()
                 all.forEach { d ->
                     val on = d.halt.time!!.local().toLocalDate()
@@ -369,7 +372,7 @@ private fun DepartureRow(d: Departure, onClick: () -> Unit) {
             Text(d.halt.time!!.clock(), style = MaterialTheme.typography.titleMedium, color = if (d.halt.delay >= 1 || d.cancelled) late else scheme.onSurface, textDecoration = if (d.cancelled) TextDecoration.LineThrough else null)
             Text(if (d.cancelled) "rijdt niet" else if (d.halt.delay >= 1) "+${d.halt.delay} min" else if (d.live) "op tijd" else "gepland", style = MaterialTheme.typography.labelSmall, color = if (d.halt.delay >= 1 || d.cancelled) late else if (d.live) scheme.primary else scheme.onSurfaceVariant)
         }
-        LineBadge(d.ride, if (d.ride == Ride.TRAIN) d.line.substringBefore(" ") else d.line, d.color)
+        LineBadge(d.ride, if (d.ride == Ride.TRAIN) d.line.substringBefore(" ") else if (d.line == Boats.FERRY) "Veer" else d.line, d.color)
         Column(Modifier.weight(1f)) {
             Text(d.towards, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (d.ride == Ride.TRAIN && d.number != null) Detail("Trein ${d.number}")

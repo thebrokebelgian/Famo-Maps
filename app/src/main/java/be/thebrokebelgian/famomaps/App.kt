@@ -203,7 +203,7 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
             SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersSheet(ui, overlay::close) } }
             SideButton(Glyph.CUBE, if (ui.depth) "3D-kaart uitzetten" else "3D-kaart aanzetten", ui.depth) { ui.showDepth(!ui.depth) }
             if (ui.tracker.on) SideButton(Glyph.TRAIN, "Trein zoeken", false) { overlay.show { TrainsModal(ui, overlay::close) } }
-            if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat()) { control.north() }
+            if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat(), Glyph.LETTER_N) { control.north() }
             SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
                 if (!allowed()) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 else control.follow(if (control.follow == Follow.NORTH) Follow.HEADING else Follow.NORTH)
@@ -231,11 +231,16 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
 private fun Modifier.glassEdge(radius: androidx.compose.ui.unit.Dp) = border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), RoundedCornerShape(radius))
 
 @Composable
-private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, onClick: () -> Unit) {
+private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, above: Glyph? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.Transparent)
         .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.rotate(angle)) { Icon(glyph, tint = if (on) scheme.primary else scheme.onSurface) }
+        val tint = if (on) scheme.primary else scheme.onSurface
+        // Het teken erboven draait niet mee, zodat je het altijd kan lezen.
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (above != null) Icon(above, 11.dp, tint, 3.6f)
+            Box(Modifier.rotate(angle)) { Icon(glyph, if (above != null) 20.dp else 22.dp, tint) }
+        }
     }
 }
 
