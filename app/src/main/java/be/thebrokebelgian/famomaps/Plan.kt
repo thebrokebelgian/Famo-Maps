@@ -449,7 +449,7 @@ fun TurnCard(state: NavState, /** Waar dit stuk eindigt: je bestemming, of de ha
     Column(Modifier.fillMaxWidth().clip(shape).glass(30.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(accent), contentAlignment = Alignment.Center) {
-                Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > away) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
+                Icon(if (p == null) Glyph.LOCATE else if (p.arrived) Glyph.FLAG else if (!p.onRoute) Glyph.ROUTE else if (p.toNext > away) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
             }
             Column(Modifier.weight(1f)) {
                 val far = p != null && p.onRoute && !p.arrived && p.toNext > away

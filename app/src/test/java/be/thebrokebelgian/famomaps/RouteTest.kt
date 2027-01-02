@@ -110,6 +110,16 @@ class RouteTest {
         listOf(-8.0 to 498.0, -18.0 to 496.0, -28.0 to 502.0, -38.0 to 500.0).forEachIndexed { i, (e, n) -> assertFalse(h.update(at(e, n), 6f, 10f, 50_000L + i * 1000, 275f).doubt) }
     }
 
+    @Test fun teVoetVerkeerdValtOokOp() {
+        val g = Guide(simple(Flavour.FOOT_SHORT))
+        for (m in 0..100) g.update(at(0.0, m * 1.5), 5f, 1.5f, m * 1000L, 2f)
+        val lost = (1..20).first { g.update(at(it * 1.5, 150.0), 5f, 1.5f, 200_000L + it * 1000, 88f).lost }
+        assertTrue("na $lost seconden", lost in 9..12)
+        // Slingeren op het voetpad is geen vergissing.
+        val h = Guide(simple(Flavour.FOOT_SHORT))
+        for (m in 0..200) assertFalse(h.update(at(if (m % 20 < 10) 9.0 else -9.0, m * 1.5), 8f, 1.5f, m * 1000L, if (m % 2 == 0) 60f else 300f).lost)
+    }
+
     @Test fun terugrijdenOpDeRouteIsOokFout() {
         val g = Guide(simple(Flavour.CAR_BEST))
         for (m in 0..300 step 10) g.update(at(0.0, m.toDouble()), 6f, 10f, m * 100L, 0f)

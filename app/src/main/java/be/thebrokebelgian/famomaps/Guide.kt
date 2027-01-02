@@ -36,9 +36,12 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
         val margin = max(30.0, accuracy * 1.5).coerceAtMost(75.0)
         val near = offset <= margin
         // Wie een zijstraat inrijdt, is al van de route voor de afstand groot wordt. Je rijrichting verraadt dat vroeger.
-        val away = near && joined && heading != null && speed > (if (car) 4f else 2.5f) && accuracy <= 25 && offset > max(14.0, accuracy.toDouble()) && turned(heading, m)
+        // Te voet is die richting wat grilliger, dus daar moet de meting beter zijn.
+        val foot = route.flavour.travel == Travel.FOOT
+        val brisk = speed > (if (car) 4f else if (foot) .9f else 2.5f) && accuracy <= (if (foot) 12 else 25)
+        val away = near && joined && heading != null && brisk && offset > max(if (foot) 12.0 else 14.0, accuracy.toDouble()) && turned(heading, m)
         if (near && !away) peak = max(peak, m)
-        val back = near && !away && joined && heading != null && route.flavour.travel != Travel.FOOT && speed > 2.5f && m < peak - 45 && abs(angle(heading, m)) > 135
+        val back = near && !away && joined && heading != null && !foot && speed > 2.5f && m < peak - 45 && abs(angle(heading, m)) > 135
         if (near && !away && !back) { along = m; joined = true; strays = 0 }
         else if (joined || own && offset > max(margin, 50.0)) { if (near) along = m; if (strays++ == 0) strayedAt = time }
         // Een gps-sprong mag geen nieuwe route uitlokken, maar lang wachten is even erg. Rijd je ook een andere richting uit, dan volstaan twee metingen.

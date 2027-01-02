@@ -198,6 +198,7 @@ class NavService : Service(), LocationListener {
     private var spare: Spare? = null
     private var asked = 0L
     private var origin: Point? = null
+    private var running: Spare? = null
 
     private fun prepare(from: Point, state: NavState, speed: Float, heading: Float?) {
         val now = SystemClock.elapsedRealtime()
@@ -220,11 +221,15 @@ class NavService : Service(), LocationListener {
 
     private fun reroute(from: Point, state: NavState, speed: Float, heading: Float?) {
         val now = SystemClock.elapsedRealtime()
-        if (rerouting?.isActive == true) return
+        if (rerouting?.isActive == true) {
+            // Een berekening vanaf een plek waar je intussen ver vandaan bent, levert niets bruikbaars meer op.
+            if (origin?.let { Geo.metres(it, from) > 250 } != true) return
+            rerouting?.cancel(); running?.cancel(); asked = 0
+        }
         // Sta je nog op dezelfde plek, dan levert opnieuw rekenen dezelfde route op.
         if (spare == null && now - asked < (if (origin?.let { Geo.metres(it, from) < 30 } == true) 30_000 else 4_000)) return
         val ready = spare?.takeIf { Geo.metres(it.from, from) < 120 } ?: run { spare?.cancel(); asked = now; Spare(from, compute(from, state, speed, heading)) }
-        spare = null; origin = from
+        spare = null; origin = from; running = ready
         rerouting = scope.launch {
             Nav.state = Nav.state?.copy(rerouting = true)
             try {
@@ -310,7 +315,7 @@ class NavService : Service(), LocationListener {
     /** Begint een volgend stuk van de reis. */
     private fun enter(t: Trip) {
         val s = Nav.state ?: return
-        rerouting?.cancel(); spare?.cancel(); spare = null
+        rerouting?.cancel(); spare?.cancel(); spare = null; origin = null
         val line = t.now.road()
         guide = if (t.phase == Phase.WALK) Guide(line, true, if (last(t)) "Je bent er." else null) else null
         Nav.state = s.copy(route = line, trip = t, progress = guide?.start(), rerouting = false)
