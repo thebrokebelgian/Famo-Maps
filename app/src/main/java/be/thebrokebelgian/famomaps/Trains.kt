@@ -36,6 +36,15 @@ data class Stop(val name: String, val at: Point, val arrival: Instant?, val depa
         fun late(real: Instant?, planned: Instant?) = if (real != null && planned != null) Duration.between(planned, real).toMinutes().toInt() else null
         return late(arrival, plannedArrival) ?: late(departure, plannedDeparture) ?: 0
     }
+    /** Een station van de SNCF: hun nummers beginnen met 87. */
+    val french: Boolean get() = name.endsWith("(FR)") || id != null && FRENCH.containsMatchIn(id)
+    /** Net voorbij of er bijna: dan kan het spoor elk moment bekend raken. */
+    fun soon(now: Instant): Boolean = (plannedDeparture ?: plannedArrival)?.let { it > now.minusSeconds(1800) && it < now.plusSeconds(SOON) } == true
+    companion object {
+        private val FRENCH = Regex("(?<!\\d)87\\d{5,6}(?!\\d)")
+        /** Het meeste in Frankrijk komt pas in de laatste twee uur. */
+        const val SOON = 7200L
+    }
 }
 
 /** Waar een trein nu is. [next] is het nummer van de volgende halte, [speed] een schatting in km/u. */
@@ -186,12 +195,12 @@ class TrainFeed {
      * Zoekt sporen op voor haltes waar de eigen gegevens van de trein er geen geven. Dezelfde trein staat daar vaak nog eens op het bord,
      * uit de gegevens van een andere vervoerder die het spoor wel kent. Het nummer en het uur moeten kloppen.
      */
-    suspend fun tracks(t: Train, now: Instant): Map<Int, String> {
+    suspend fun tracks(t: Train, now: Instant, ahead: Long = FAR): Map<Int, String> {
         val number = t.number ?: return emptyMap()
         val out = HashMap<Int, String>()
         for ((i, s) in t.stops.withIndex()) {
             val time = s.plannedDeparture ?: s.plannedArrival ?: continue
-            if (s.track != null || time < now.minusSeconds(1800) || time > now.plusSeconds(16 * 3600)) continue
+            if (s.track != null || time < now.minusSeconds(1800) || time > now.plusSeconds(ahead)) continue
             val last = s.plannedDeparture == null
             val url = "$ROOT/stoptimes".toHttpUrl().newBuilder().addQueryParameter("center", "%.5f,%.5f".format(Locale.ROOT, s.at.lat, s.at.lon)).addQueryParameter("radius", "350").addQueryParameter("n", "40")
                 .addQueryParameter("time", time.plusSeconds(if (last) 300 else -300).truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("mode", Ride.TRAIN.modes!!).addQueryParameter("language", "nl")
@@ -242,6 +251,7 @@ class TrainFeed {
     }
 
     companion object {
+        const val FAR = 16 * 3600L
         private const val ROOT = "https://api.transitous.org/api/v6"
         val BENELUX = Box(49.3, 2.3, 53.6, 7.4)
         /** Frankrijk, Duitsland, Nederland, België en Luxemburg. */

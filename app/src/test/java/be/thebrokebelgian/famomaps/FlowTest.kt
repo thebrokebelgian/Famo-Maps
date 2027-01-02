@@ -65,4 +65,13 @@ class FlowTest {
         val all = java.io.File("src/main/assets/wegen.bin").takeIf { it.exists() }?.inputStream()?.use(Traffic::stretches) ?: return
         assertTrue("${all.size}", all.size > 8000); assertTrue(all.all { it.line.size >= 2 && it.free in 15..130 && it.line.all { q -> q.lat in 49.0..54.0 && q.lon in 2.0..7.6 } })
     }
+
+    @Test fun fransSpoorKomtLaat() {
+        val now = Instant.parse("2027-01-02T10:00:00Z")
+        fun s(name: String, id: String?, minutes: Long) = Stop(name, p(0.0), null, now.plusSeconds(minutes * 60), id = id)
+        assertTrue(s("Lille Flandres (FR)", null, 0).french); assertTrue(s("Roubaix", "StopPoint:OCETrain TER-87286542", 0).french); assertTrue(s("Roubaix", "8728654", 0).french)
+        assertFalse(s("Moeskroen", "8885001", 0).french); assertFalse(s("Kortrijk", "0088700", 0).french)
+        assertEquals(listOf(false, true, true, false), listOf(-45L, -20L, 100L, 130L).map { s("x", null, it).soon(now) })
+        assertEquals("Antwerpen-\u200BBerchem", soft("Antwerpen-Berchem"))
+    }
 }

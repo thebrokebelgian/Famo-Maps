@@ -84,6 +84,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
     LiquidModal("${t.title} naar ${t.towards ?: t.stops.last().name}", onClose, dismiss = "Sluiten") {
         Detail(doing(t, spot))
         StopList(ui, t, spot, tint)
+        FrenchNote(t)
         if (t.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap. Zonder gekend spoor of perron staat er niets.")
         if (t.company == "GoVolta") {
             val links = LocalUriHandler.current
@@ -111,16 +112,23 @@ private fun StopList(ui: Ui, t: Train, spot: Spot?, tint: Color, ride: Ride = Ri
                     times.forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, lineHeight = 18.sp), color = if (s.delay >= 1 && !gone) late else ink) }
                 }
                 Rail(if (gone) tint.copy(alpha = .4f) else tint, false, i > 0, i < t.stops.lastIndex, dot = true)
-                Text(s.name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (if (here != null) i == at else spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
+                Text(soft(s.name), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (if (here != null) i == at else spot != null && i == spot.next) FontWeight.SemiBold else FontWeight.Normal), color = ink,
                     textDecoration = if (s.skipped) TextDecoration.LineThrough else null)
                 val exit = if (i == 0 || ride != Ride.TRAIN) null else remember(s.track, ui.exits) { ui.exits.side(t.path, s.at, s.track) }
                 Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "${ride.stand} $it" } ?: "spoor ?".takeIf { ride == Ride.TRAIN }).joinToString(", "))
+                    Detail(listOfNotNull("+${s.delay}".takeIf { s.delay >= 1 }, s.track?.let { "${ride.stand} $it" } ?: "spoor ?".takeIf { ride == Ride.TRAIN && !gone }).joinToString(", "))
                     if (exit != null) Text(if (exit == ExitSide.BOTH) "beide kanten" else "${exit.words} uitstappen", style = MaterialTheme.typography.labelMedium, color = if (gone) scheme.onSurfaceVariant.copy(alpha = .65f) else scheme.primary)
                 }
             }
         }
     }
+}
+
+/** Waarom een Frans spoor ontbreekt, zolang de trein er nog moet komen. */
+@Composable
+private fun FrenchNote(t: Train) {
+    val now = Instant.now()
+    if (t.stops.any { it.french && it.track == null && (it.departure ?: it.arrival)?.isAfter(now) == true }) Detail("De SNCF maakt sporen pas laat bekend, meestal in het laatste anderhalf uur, en niet voor elk station. Dit scherm vult ze vanzelf aan.")
 }
 
 /** De hele rit achter een rij van het vertrekbord. */
@@ -137,6 +145,7 @@ fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Tra
                 if (train.cancelled || d.cancelled) Warning("Deze rit gaat niet of niet volledig door.")
                 Detail(doing(train, train.spot(Instant.now())))
                 StopList(ui, train, train.spot(Instant.now()), Color(0xFF000000 or d.color.toLong()), d.ride, here)
+                if (d.ride == Ride.TRAIN) FrenchNote(train)
                 if (train.id.startsWith("boot")) Detail(Boats.note(d.line, java.time.LocalDate.now()))
                 if (d.ride == Ride.TRAIN && train.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap.")
                 if (!train.live && !d.live) TimetableLinks(listOfNotNull(train.company ?: d.company))

@@ -169,6 +169,9 @@ fun JourneyModal(ui: Ui, onClose: () -> Unit, onStart: (() -> Unit)? = null) {
     }
 }
 
+/** Laat "Antwerpen-Berchem" na het streepje afbreken in plaats van midden in een woord. */
+fun soft(name: String): String = name.replace("-", "-\u200B")
+
 @Composable
 fun Warning(text: String) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.error.copy(alpha = .14f)).padding(horizontal = 14.dp, vertical = 10.dp)) { Text(text, style = MaterialTheme.typography.bodyMedium) }
@@ -235,7 +238,7 @@ private fun StopLine(h: Halt, name: String, tint: Color, ride: Ride, top: Boolea
             if (h.delay >= 1) Text(h.planned!!.clock(), style = MaterialTheme.typography.labelSmall.copy(textDecoration = TextDecoration.LineThrough), color = scheme.onSurfaceVariant)
         }
         Rail(tint, ride.onFoot, top, bottom, dot = true)
-        Text(name, Modifier.weight(1f).padding(start = 10.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp), textDecoration = if (h.skipped) TextDecoration.LineThrough else null)
+        Text(soft(name), Modifier.weight(1f).padding(start = 10.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp), textDecoration = if (h.skipped) TextDecoration.LineThrough else null)
         if (h.track != null && !ride.onFoot) Text("${ride.stand} ${h.track}", Modifier.clip(RoundedCornerShape(9.dp)).background(if (h.trackChanged) scheme.error.copy(alpha = .18f) else scheme.onSurface.copy(alpha = .10f)).padding(horizontal = 8.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium, color = if (h.trackChanged) late else scheme.onSurface, maxLines = 1)
     }

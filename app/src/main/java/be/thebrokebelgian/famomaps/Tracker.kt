@@ -189,17 +189,22 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         v.live(t.id, perrons.goVolta(t))
     }
 
-    private class Found(val at: Long, val tracks: Map<Int, String>)
+    /** [at]: wanneer we alle haltes vroegen. [looked]: wanneer we voor het laatst iets vroegen. */
+    private class Found(val at: Long, val tracks: Map<Int, String>, val looked: Long = at)
     private val sporen = HashMap<String, Found>()
     private fun known(t: Train, f: Found?): Train = if (f == null || f.tracks.isEmpty()) t else t.copy(t.stops.mapIndexed { i, s -> if (s.track == null && i in f.tracks) s.copy(track = f.tracks[i]) else s })
-    /** Vult ontbrekende sporen aan uit de borden van de stations, hoogstens om het kwartier. */
+    /** Vult ontbrekende sporen aan uit de borden van de stations: alles om het kwartier, en vaker de haltes waar het spoor elk moment bekend kan raken. */
     suspend fun tracks(t: Train): Train {
         if (t.stops.none { it.track == null }) return t
         val old = sporen[t.id]
-        // Vonden we niets, dan lag dat misschien aan de bron: na een minuut nog eens kijken.
-        if (old != null && System.currentTimeMillis() - old.at < (if (old.tracks.isEmpty()) 50_000 else 900_000)) return known(t, old)
-        val own = perrons.missing(t, Instant.now())
-        val fresh = Found(System.currentTimeMillis(), own + feed.tracks(known(t, Found(0, own)), Instant.now()))
+        val clock = System.currentTimeMillis(); val now = Instant.now()
+        val all = old == null || clock - old.at >= (if (old.tracks.isEmpty()) 50_000 else 900_000)
+        val seen = known(t, old)
+        if (!all && (clock - old!!.looked < 120_000 || seen.stops.none { it.track == null && it.soon(now) })) return seen
+        val open = if (all) t else seen
+        val own = perrons.missing(open, now)
+        // Wat we ooit vonden houden we: in Frankrijk verdwijnt het spoor bij de bron zodra de trein voorbij is.
+        val fresh = Found(if (all) clock else old!!.at, old?.tracks.orEmpty() + own + feed.tracks(known(open, Found(0, own)), now, if (all) TrainFeed.FAR else Stop.SOON), clock)
         android.util.Log.i("FamoSpoor", "${t.line}: ${t.stops.count { it.track == null }} haltes zonder spoor, ${fresh.tracks.size} gevonden")
         if (sporen.size > 50) sporen.clear()
         sporen[t.id] = fresh

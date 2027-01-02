@@ -231,15 +231,16 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
 private fun Modifier.glassEdge(radius: androidx.compose.ui.unit.Dp) = border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), RoundedCornerShape(radius))
 
 @Composable
-private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, above: Glyph? = null, onClick: () -> Unit) {
+private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, tip: Glyph? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.Transparent)
         .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         val tint = if (on) scheme.primary else scheme.onSurface
-        // Het teken erboven draait niet mee, zodat je het altijd kan lezen.
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (above != null) Icon(above, 11.dp, tint, 3.6f)
-            Box(Modifier.rotate(angle)) { Icon(glyph, if (above != null) 20.dp else 22.dp, tint) }
+        // De letter staat aan de punt van de pijl en gaat mee rond, maar blijft zelf rechtop.
+        if (tip == null) Icon(glyph, tint = tint)
+        else Box(Modifier.size(34.dp).rotate(angle)) {
+            Box(Modifier.align(Alignment.TopCenter).rotate(-angle)) { Icon(tip, 11.dp, tint, 3.6f) }
+            Box(Modifier.align(Alignment.BottomCenter)) { Icon(glyph, 23.dp, tint) }
         }
     }
 }
