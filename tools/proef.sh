@@ -38,6 +38,7 @@ doe() { adb shell am broadcast -a famo.proef --es doe "$1" --es naam "$2" >/dev/
 adb shell settings put secure location_mode 3; adb emu geo fix 4.4400 51.2050 10 8 >/dev/null
 W=35
 beeld a-kaart "51.215;4.43;14" ''
+for r in 1 2 3 4 5; do [ -n "$(adb shell pidof $P)" ] && break; echo "opnieuw starten"; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 30; done; foto a-kaart; adb logcat -b events -d | grep -c "am_anr.*famomaps"
 adb emu geo fix 4.4400 51.2050 10 8 >/dev/null
 W=4
 doe niets begin
