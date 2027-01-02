@@ -28,6 +28,8 @@ object Sites {
         "DeWaterbus" to "https://dewaterbus.be/pages/dienstregeling",
         "Agentschap MDK" to "https://www.vlaanderen.be/veerdiensten-op-vlaamse-waterwegen",
         "Waterbus" to "https://www.waterbus.nl/",
+        "Flibco" to "https://www.flibco.com/nl/timetable",
+        "Airport Express" to "https://airportexpress.be/uren-airportexpress-luchthavenvervoer-antwerpen-zaventem/",
         "TESO" to "https://www.teso.nl/afvaarttijden/",
         "Westerschelde Ferry" to "https://westerscheldeferry.nl/dienstregeling/",
         "GoVolta" to GoVolta.PAGE,

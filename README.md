@@ -11,6 +11,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, deelfietsen), auto (files en meldingen), openbaar vervoer (trein met de rijdende treinen, tram, bus, en het veer en de waterbus in Antwerpen), zaken en plekken. Elk onderdeel is apart aan te klikken.
 - **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland, Luxemburg, Duitsland en Frankrijk. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Namen in Latijns schrift**, overal ter wereld: de naam in ons schrift uit OpenStreetMap als die er is, anders omgezet. Chinese tekens zonder Engelse naam krijgen hun Chinese uitspraak, ook in Japan; Arabisch en Hebreeuws missen de klinkers die ze zelf niet schrijven.
+- **Autocars naar de luchthaven**: Flibco (Brussel-Zuid naar Charleroi) en de Airport Express van De Decker-Van Riet (Antwerpen naar Zaventem), op de kaart, met vertrekuren en in de reisplanner, ook samen met de trein.
 - **Autolaag**: wegen gekleurd naar hoe vlot het verkeer gaat, per rijrichting, met ongevallen, hindernissen, werken en afsluitingen. Gemeten in Vlaanderen en Nederland, en gemelde files op de Duitse snelwegen.
 - **3D-kaart**: gebouwen in hoogte op elke kaart, met een schuine blik. Aan en uit met de kubus rechts op de kaart.
 - **Deelfietsen**, als onderdeel van de fietslaag: Velo Antwerpen, Villo!, Blue-bike, vel'OH!, V'lille, Vélib' en systemen in Duitsland en Noord-Frankrijk, met het live aantal fietsen. Tik op een station voor de vrije plaatsen, als de uitbater die doorgeeft. Heeft internet nodig.
@@ -37,6 +38,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
 - `Trip.kt` begeleidt je door een reis met het openbaar vervoer (zonder Android, dus volledig getest), `TripViews.kt` toont de stappen.
 - `Car.kt` zijn de schermen voor Android Auto, `CarMap.kt` tekent er de kaart, `Hearing.kt` doet het inspreken. `Tools.kt` houdt bij wat telefoon en auto delen.
+- `Coaches.kt` kent de autocars van Flibco en de Airport Express en combineert ze met trein, tram en bus. De uren komen van `tools/autocar.py`.
 - `Flow.kt` is de autolaag. `wegen.bin` (van `tools/wegen.sh`) zegt welk stuk weg bij welk meetpunt hoort.
 - `Sites.kt` kent de officiële dienstregeling van vervoerders, voor ritten zonder live gegevens.
 - `Rails.kt` zoekt een weg over het spoor als de bron voor een trein enkel een rechte lijn geeft, met `rails.bin` van `tools/uitstap.sh`.

@@ -586,6 +586,7 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("GoVolta", "Ingebouwde dienstregeling, voor als er geen internet is", GoVolta.PAGE),
             Triple("OpenOV en ilévia, SNCF via transport.data.gouv.fr", "Live vertraging in Nederland en Frankrijk (SNCF: ODbL)", "https://transport.data.gouv.fr/datasets/horaires-sncf"),
             Triple("Belgian Mobility", "Live vertraging van De Lijn en TEC", "https://data.belgianmobility.io"),
+            Triple("Flibco en De Decker-Van Riet", "Dienstregeling van Flibco (Licence Ouverte) en van de Airport Express Antwerpen-Zaventem", "https://www.data.gouv.fr/datasets/flibco-crl-airport-gtfs"),
             Triple("DeWaterbus en Agentschap MDK", "Dienstregeling van de waterbus en het Sint-Annaveer", "https://dewaterbus.be/pages/dienstregeling"),
             Triple("Velo Antwerpen", "Live aantal fietsen en vrije plaatsen, CC BY 4.0", "https://www.velo-antwerpen.be/nl"),
             Triple("JCDecaux", "Live aantal fietsen en vrije plaatsen van Villo! en vel'OH!, Licence Ouverte. De andere deelfietsen komen via Transitous", "https://developer.jcdecaux.com"),

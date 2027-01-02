@@ -146,6 +146,7 @@ fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Tra
                 Detail(doing(train, train.spot(Instant.now())))
                 StopList(ui, train, train.spot(Instant.now()), Color(0xFF000000 or d.color.toLong()), d.ride, here)
                 if (d.ride == Ride.TRAIN) FrenchNote(train)
+                if (Coaches.own(train.id)) ui.coaches.note(d.line)?.let { Detail(it) }
                 if (train.id.startsWith("boot")) Detail(Boats.note(d.line, java.time.LocalDate.now()))
                 if (d.ride == Ride.TRAIN && train.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap.")
                 if (!train.live && !d.live) TimetableLinks(listOfNotNull(train.company ?: d.company))

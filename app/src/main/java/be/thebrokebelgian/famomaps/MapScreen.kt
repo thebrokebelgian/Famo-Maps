@@ -208,7 +208,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
             near?.text("id")?.let { pick(it); return }
         }
-        val layers = (MapStyle.TAPPABLE + VELO + BOAT + "$FLOW-melding").filter { m.style?.getLayer(it) != null }.toTypedArray()
+        val layers = (MapStyle.TAPPABLE + VELO + BOAT + COACH + "$FLOW-melding").filter { m.style?.getLayer(it) != null }.toTypedArray()
         val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
             val p = it.geometry() as org.maplibre.geojson.Point
@@ -317,16 +317,20 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     /** Aanlegplaatsen van de boten in Antwerpen; eens gezet veranderen ze niet meer. */
     var piers: List<Pier> = emptyList()
         set(v) { field = v; map?.style?.takeIf { it.isFullyLoaded }?.let(::boats) }
-    private fun boats(style: Style) {
-        val seen = shown?.ov?.contains(Ov.BOAT) == true
-        val old = style.getLayer(BOAT)
+    /** Haltes van Flibco en de Airport Express; ze horen bij de bussen. */
+    var coaches: List<Pier> = emptyList()
+        set(v) { field = v; map?.style?.takeIf { it.isFullyLoaded }?.let(::boats) }
+    private fun boats(style: Style) { own(style, BOAT, Ov.BOAT, piers, Glyph.FERRY, android.graphics.Color.parseColor(MapStyle.ovColor(Ov.BOAT, false))); own(style, COACH, Ov.BUS, coaches, Glyph.BUS, 0xFF000000.toInt() or Ride.COACH.color) }
+    private fun own(style: Style, id: String, kind: Ov, stops: List<Pier>, glyph: Glyph, color: Int) {
+        val seen = shown?.ov?.contains(kind) == true
+        val old = style.getLayer(id)
         if (old != null) { old.setProperties(PropertyFactory.visibility(if (seen) Property.VISIBLE else Property.NONE)); return }
-        if (piers.isEmpty() || !seen) return
-        if (style.getSource(BOAT) == null) style.addSource(GeoJsonSource(BOAT, FeatureCollection.fromFeatures(piers.map { p ->
+        if (stops.isEmpty() || !seen) return
+        if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, FeatureCollection.fromFeatures(stops.map { p ->
             Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(p.at.lon, p.at.lat)).apply { addStringProperty("naam", p.name); addStringProperty("stand", p.detail) }
         })))
-        style.addImage(BOAT, drawBoat())
-        val layer = SymbolLayer(BOAT, BOAT).withProperties(PropertyFactory.iconImage(BOAT), PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+        style.addImage(id, drawStop(glyph, color))
+        val layer = SymbolLayer(id, id).withProperties(PropertyFactory.iconImage(id), PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
             PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(9, .5f), Expression.stop(13, .85f), Expression.stop(15, 1f))),
             PropertyFactory.textField(Expression.step(Expression.zoom(), Expression.literal(""), Expression.stop(11.5f, Expression.get("naam")))), PropertyFactory.textFont(arrayOf("Noto Sans Bold")), PropertyFactory.textSize(12f),
             PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP), PropertyFactory.textOffset(arrayOf(0f, 1.1f)), PropertyFactory.textOptional(true), PropertyFactory.textColor(MapStyle.textColor(night)),
@@ -335,13 +339,13 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val under = listOf(TRAIN, PIN).firstOrNull { style.getLayer(it) != null }
         if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
     }
-    private fun drawBoat(): android.graphics.Bitmap {
+    private fun drawStop(glyph: Glyph, color: Int): android.graphics.Bitmap {
         val d = context.resources.displayMetrics.density; val size = (26 * d).toInt()
         return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
             val c = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); val m = size / 2f
             p.color = android.graphics.Color.WHITE; c.drawCircle(m, m, m, p)
-            p.color = android.graphics.Color.parseColor(MapStyle.ovColor(Ov.BOAT, false)); c.drawCircle(m, m, m - 1.8f * d, p)
-            val path = androidx.core.graphics.PathParser.createPathFromPathData(Glyph.FERRY.path)
+            p.color = color; c.drawCircle(m, m, m - 1.8f * d, p)
+            val path = androidx.core.graphics.PathParser.createPathFromPathData(glyph.path)
             val k = 15.5f * d / 24; path.transform(android.graphics.Matrix().apply { setScale(k, k); postTranslate(m - 12 * k, m - 12 * k) })
             p.color = android.graphics.Color.WHITE; p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND
             c.drawPath(path, p)
@@ -667,9 +671,10 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val TRAIN = "rijdend"
         private const val VELO = "velo"
         private const val BOAT = "boot"
+        private const val COACH = "autocar"
         private const val FLOW = "verkeer"
         /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
-        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO, BOAT, FLOW, "$FLOW-vlot", "$FLOW-vlot-klein", "$FLOW-traag-klein", "$FLOW-traag", "$FLOW-melding")
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO, BOAT, COACH, FLOW, "$FLOW-vlot", "$FLOW-vlot-klein", "$FLOW-traag-klein", "$FLOW-traag", "$FLOW-melding")
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

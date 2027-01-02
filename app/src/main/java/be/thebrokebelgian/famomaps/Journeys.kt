@@ -164,6 +164,7 @@ fun JourneyModal(ui: Ui, onClose: () -> Unit, onStart: (() -> Unit)? = null) {
             j.legs.forEachIndexed { i, l -> LegBlock(ui, l, i == 0, i == j.legs.lastIndex) }
         }
         j.rides.mapNotNull { it.company }.distinct().takeIf { it.isNotEmpty() }?.let { Detail("Met ${it.joinToString(", ")}." + if (j.id.startsWith("boot")) "" else " Gegevens via Transitous.") }
+        if (Coaches.own(j.id)) j.rides.mapNotNull { ui.coaches.note(it.line) }.forEach { Detail(it + if (j.transfers > 0) " De aansluiting op de autocar is niet gewaarborgd: neem wat speling." else "") }
         if (j.id.startsWith("boot")) j.rides.forEach { Detail(Boats.note(it.line, j.start.local().toLocalDate()) + " De wandeltijd is een schatting.") }
         TimetableLinks(j.rides.filter { !it.live }.mapNotNull { it.company }.distinct())
     }
@@ -305,7 +306,7 @@ private fun PreferModal(ui: Ui, onClose: () -> Unit) {
                 }
             }
         }
-        Detail("Autocar is Flixbus, BlaBlaCar Bus en dergelijke.")
+        Detail("Autocar is Flixbus, BlaBlaCar Bus, Flibco, de Airport Express en dergelijke.")
         Text("Extra tijd om over te stappen", style = MaterialTheme.typography.bodyLarge)
         Choice(listOf("Geen", "5 min", "10 min"), when (c.slack) { 0 -> "Geen"; 5 -> "5 min"; else -> "10 min" }) { c = c.copy(slack = when (it) { "Geen" -> 0; "5 min" -> 5; else -> 10 }) }
     }
@@ -347,6 +348,7 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
             all.isEmpty() -> Text("Hier vertrekt de komende uren niets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 all.filter { it.trip?.startsWith("boot") == true }.map { it.line }.distinct().forEach { Detail(Boats.note(it, LocalDate.now())) }
+                all.filter { it.trip?.let(Coaches::own) == true }.map { it.line }.distinct().forEach { l -> ui.coaches.note(l)?.let { Detail(it) } }
                 // Bovenaan: onder een bord van veertig rijen zou je ze nooit zien.
                 TimetableLinks(remember(all) { Sites.still(all) })
                 var last = LocalDate.now()
