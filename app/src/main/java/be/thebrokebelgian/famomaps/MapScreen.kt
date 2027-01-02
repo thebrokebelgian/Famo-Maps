@@ -46,13 +46,16 @@ import org.maplibre.geojson.LineString
 /** Een plek op de kaart. [id] is enkel gevuld voor bewaarde plekken. */
 data class Place(val name: String, val detail: String, val at: Point, val id: Long = 0, /** De naam in het eigen schrift, als dat niet het onze is. Daarmee zoeken we de zaak op. */ val own: String? = null)
 
-enum class Follow { OFF, NORTH, HEADING }
+/** Hoe de kaart gedraaid staat: noorden boven, je rij- of wandelrichting boven, of zoals je ze zelf met twee vingers draaide. */
+enum class Turned { NORTH, COURSE, FREE }
 
 /** Brug tussen Compose en MapLibre: houdt bij wat de kaart toont en voert opdrachten uit. */
 class MapControl(private val context: Context, private val tiles: Tiles) {
     var bearing by mutableDoubleStateOf(0.0); private set
     var zoom by mutableDoubleStateOf(0.0); private set
-    var follow by mutableStateOf(Follow.OFF); private set
+    /** Blijft de kaart op je positie staan? Los daarvan zegt [turned] hoe ze gedraaid is. */
+    var following by mutableStateOf(false); private set
+    var turned by mutableStateOf(Turned.NORTH); private set
     var onTap: (Place?) -> Unit = {}
     /** Vinger vasthouden tijdens het plannen kiest de bestemming. */
     var onHold: ((Place?) -> Unit)? = null
@@ -65,7 +68,14 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     fun attach(m: MapLibreMap, start: CameraPosition) {
         map = m
         m.cameraPosition = start
-        m.uiSettings.apply { isCompassEnabled = false; isLogoEnabled = false; isAttributionEnabled = false }
+        // Standaard kan je niet meer draaien zodra je vingers ook zoomen, en dat doen ze bijna altijd.
+        m.uiSettings.apply { isCompassEnabled = false; isLogoEnabled = false; isAttributionEnabled = false; isRotateGesturesEnabled = true; isDisableRotateWhenScaling = false }
+        // Staat hier voor de positiestip haar eigen luisteraar toevoegt: die zou het volgen stoppen zodra je draait.
+        m.addOnRotateListener(object : MapLibreMap.OnRotateListener {
+            override fun onRotateBegin(detector: org.maplibre.android.gestures.RotateGestureDetector) { if (turned != Turned.FREE) { turned = Turned.FREE; if (located) steer(0) } }
+            override fun onRotate(detector: org.maplibre.android.gestures.RotateGestureDetector) = Unit
+            override fun onRotateEnd(detector: org.maplibre.android.gestures.RotateGestureDetector) = Unit
+        })
         m.setMaxZoomPreference(19.0)
         m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing; zoom = m.cameraPosition.zoom }
         // Hoogtelijnen die door een weggevallen verbinding ontbraken, opnieuw proberen zodra de kaart stilstaat.
@@ -439,20 +449,49 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         jumpUntil = System.currentTimeMillis() + 950
         map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).build()), 900)
     }
-    fun north() {
-        if (follow == Follow.HEADING) follow(Follow.NORTH)
-        map?.animateCamera(CameraUpdateFactory.bearingTo(0.0), 350)
+    private val tracked: Boolean get() = if (guiding) centred else following
+    private fun component() = map?.locationComponent?.takeIf { located && it.isLocationComponentActivated }
+    /** Ga je vooruit, dan telt de richting waarin je beweegt. Sta je stil, dan kent gps geen richting en telt het kompas. */
+    private var moving = false
+    private fun mode(): Int = when (turned) {
+        Turned.NORTH -> if (tracked) CameraMode.TRACKING_GPS_NORTH else CameraMode.NONE
+        Turned.COURSE -> if (guiding || moving) (if (tracked) CameraMode.TRACKING_GPS else CameraMode.NONE_GPS) else if (tracked) CameraMode.TRACKING_COMPASS else CameraMode.NONE_COMPASS
+        Turned.FREE -> if (tracked) CameraMode.TRACKING else CameraMode.NONE
+    }
+    private fun steer(ms: Long, zoom: Double? = null, tilt: Double? = null) { component()?.let { if (ms > 0) it.setCameraMode(mode(), ms, zoom, null, tilt, null) else it.cameraMode = mode() } }
+
+    /** De knop met de N: staat de kaart niet naar het noorden, dan wel; anders naar waar je rijdt of stapt. Centreren doet ze niet. Enkel oproepen als de app je positie mag kennen. */
+    fun turn() {
+        val m = map ?: return
+        turned = if (turned == Turned.NORTH && kotlin.math.abs(bearing) < 1) Turned.COURSE else Turned.NORTH
+        if (turned == Turned.COURSE && !located) { located = true; m.style?.takeIf { it.isFullyLoaded }?.let(::locate); watchCourse(); return }
+        steer(500)
+        if (turned == Turned.NORTH) straighten(3) else watchCourse()
+    }
+    /** Zonder positie, of als de stip de kaart niet zelf terugdraait, doen wij het. */
+    private fun straighten(tries: Int) {
+        val m = map ?: return
+        if (turned != Turned.NORTH || tries == 0 || kotlin.math.abs(m.cameraPosition.bearing).let { minOf(it, 360 - it) } < .5) return
+        if (!tracked || tries < 3) m.easeCamera(CameraUpdateFactory.bearingTo(0.0), 400)
+        handler.postDelayed({ straighten(tries - 1) }, 900)
+    }
+    private val course = Runnable { watchCourse() }
+    private fun watchCourse() {
+        handler.removeCallbacks(course)
+        if (turned != Turned.COURSE || guiding) return
+        val l = location(); val now = l != null && l.hasBearing() && System.currentTimeMillis() - l.time < 10_000 && l.speed > (if (moving) .8f else 1.6f)
+        if (now != moving) { moving = now; steer(500) }
+        handler.postDelayed(course, 2000)
     }
     fun centre(): Point? = map?.cameraPosition?.target?.point()
     fun camera(): CameraPosition? = map?.cameraPosition
     fun view(): Box? = map?.projection?.visibleRegion?.latLngBounds?.let { Box(it.latitudeSouth, it.longitudeWest, it.latitudeNorth, it.longitudeEast) }
 
-    /** Eigen positie tonen en volgen. Enkel oproepen als de toestemming er is. */
-    fun follow(mode: Follow) {
-        located = true
-        follow = mode
+    /** Zet de kaart op je positie en laat ze meeschuiven, zonder ze te draaien. Enkel oproepen als de toestemming er is. */
+    fun home() {
+        following = true
         val m = map ?: return
-        m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
+        if (component() != null) { steer(700); zoomToPosition(40) } else { located = true; m.style?.takeIf { it.isFullyLoaded }?.let(::locate) }
     }
     /** Schuift de kaart zo dat een plek boven het paneel onderaan te zien blijft. */
     fun reveal(at: Point) {
@@ -462,7 +501,8 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         stopFollowing()
         m.easeCamera(CameraUpdateFactory.newLatLng(m.projection.fromScreenLocation(PointF(m.width / 2f, m.height / 2f + spot.y - m.height * .22f))), 400)
     }
-    fun stopFollowing() { if (follow != Follow.OFF) { follow = Follow.OFF; if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
+    /** De kaart gaat ergens anders kijken: dan volgt ze je niet meer, en draait ze ook niet meer mee. */
+    fun stopFollowing() { if (!following && turned != Turned.COURSE) return; following = false; if (turned == Turned.COURSE) turned = Turned.FREE; if (!guiding) component()?.cameraMode = CameraMode.NONE }
 
     @SuppressLint("MissingPermission")
     private fun locate(style: Style) {
@@ -472,17 +512,16 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         component.isLocationComponentEnabled = true
         component.renderMode = RenderMode.COMPASS
         component.addOnCameraTrackingChangedListener(tracking)
-        component.setCameraMode(when (follow) { Follow.OFF -> CameraMode.NONE; Follow.NORTH -> CameraMode.TRACKING_GPS_NORTH; Follow.HEADING -> CameraMode.TRACKING_COMPASS },
-            700, null, null, null, null)
-        if (follow != Follow.OFF) zoomToPosition(40)
+        steer(700)
+        if (following) zoomToPosition(40)
     }
     /** Zoomt in zodra er een positie is. Een gps die net aanstaat, heeft daar soms wat tijd voor nodig. */
     private fun zoomToPosition(tries: Int) {
         val m = map ?: return
-        if (follow == Follow.OFF || tries == 0 || m.cameraPosition.zoom >= 14) return
+        if (!following || tries == 0 || m.cameraPosition.zoom >= 14) return
         handler.postDelayed({
             val found = position() != null
-            if (found && follow != Follow.OFF) map?.locationComponent?.zoomWhileTracking(15.5, 900)
+            if (found && following) map?.locationComponent?.zoomWhileTracking(15.5, 900)
             // MapLibre negeert het zoomen tijdens een overgang: nog enkele keren proberen, dan is het goed geweest.
             zoomToPosition(if (found) minOf(tries - 1, 3) else tries - 1)
         }, 1200)
@@ -598,7 +637,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val component = m.locationComponent
         val how = state.route.flavour.travel
         if (!guiding || !component.isLocationComponentActivated) {
-            guiding = true; located = true; follow = Follow.OFF
+            guiding = true; located = true; following = false; turned = Turned.COURSE
             component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(arrow()).useDefaultLocationEngine(false).build())
             component.locationEngine = null
             component.isLocationComponentEnabled = true
@@ -618,7 +657,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val foot = how == Travel.FOOT || how == Travel.TRANSIT
         val component = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
         centred = true
-        component.setCameraMode(CameraMode.TRACKING_GPS, 700, zoom ?: if (how == Travel.TRANSIT) 14.2 else if (foot) 16.6 else if (how == Travel.CAR) 15.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
+        component.setCameraMode(mode(), 700, zoom ?: if (how == Travel.TRANSIT) 14.2 else if (foot) 16.6 else if (how == Travel.CAR) 15.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
         lower(foot, density, 4)
     }
     /** Vaste marges, voor een scherm waar panelen een stuk van de kaart bedekken: links, boven, rechts, onder, in pixels. */
@@ -631,7 +670,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         if (guiding && centred) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.zoomWhileTracking(((map?.cameraPosition?.zoom ?: 15.0) + step).coerceIn(5.0, 18.0), 300)
         else map?.easeCamera(if (x != null && y != null && x >= 0) CameraUpdateFactory.zoomBy(step, android.graphics.Point(x.toInt(), y.toInt())) else CameraUpdateFactory.zoomBy(step), 200)
     }
-    private fun loose() { stopFollowing(); if (guiding && centred) { centred = false; map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
+    private fun loose() { if (!guiding) stopFollowing(); if (guiding && centred) { centred = false; map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
     /** Zet je positie lager op het scherm, zodat je vooral ziet wat komt. Tijdens een overgang negeert MapLibre dit; daarom enkele keren. */
     private fun lower(foot: Boolean, density: Float, tries: Int) {
         if (!guiding || !centred || tries == 0) return
@@ -642,7 +681,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     }
     fun stopGuiding() {
         if (!guiding) return
-        guiding = false; centred = true
+        guiding = false; centred = true; turned = Turned.NORTH
         val m = map ?: return
         m.locationComponent.takeIf { it.isLocationComponentActivated }?.let { it.cameraMode = CameraMode.NONE; it.paddingWhileTracking(DoubleArray(4), 0) }
         m.style?.takeIf { it.isFullyLoaded }?.let(::locate)
@@ -655,7 +694,11 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         .accuracyColor(0xFF1A73E8.toInt()).accuracyAlpha(.18f).trackingGesturesManagement(true).build()
 
     private val tracking = object : OnCameraTrackingChangedListener {
-        override fun onCameraTrackingDismissed() { follow = Follow.OFF; centred = false }
+        override fun onCameraTrackingDismissed() {
+            following = false; centred = false
+            // Je schoof de kaart weg, maar ze blijft wel meedraaien als je dat koos.
+            handler.post { if (!tracked && turned == Turned.COURSE) steer(0) }
+        }
         override fun onCameraTrackingChanged(mode: Int) = Unit
     }
     @SuppressLint("MissingPermission")

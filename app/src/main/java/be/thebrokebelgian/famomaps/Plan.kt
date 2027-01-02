@@ -416,7 +416,8 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
             Tap(Glyph.LAYERS, "Kaartlagen") { overlay.show { LayersSheet(ui, overlay::close) } }
             Tap(Glyph.CUBE, if (ui.depth) "3D-kaart uitzetten" else "3D-kaart aanzetten") { ui.showDepth(!ui.depth) }
             Tap(if (Nav.voice) Glyph.SOUND else Glyph.MUTE, if (Nav.voice) "Stem uitzetten" else "Stem aanzetten") { ui.speak(!Nav.voice) }
-            if (!ui.control.centred) Tap(Glyph.LOCATE, "Terug naar mijn positie") { ui.control.recentre(state.route.flavour.travel, density) }
+            TurnButton(ui.control)
+            SideButton(Glyph.LOCATE, "Centreren op mijn locatie", ui.control.centred) { ui.control.recentre(state.route.flavour.travel, density) }
         }
     }
 

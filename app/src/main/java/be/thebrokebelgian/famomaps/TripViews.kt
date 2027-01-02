@@ -57,7 +57,8 @@ fun BoxScope.TripChrome(ui: Ui, state: NavState, trip: Trip) {
         Column(Modifier.align(Alignment.End).width(52.dp).clip(pill).glass(26.dp).edge(pill).padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Tap(Glyph.LAYERS, "Kaartlagen") { overlay.show { LayersSheet(ui, overlay::close) } }
             Tap(if (Nav.voice) Glyph.SOUND else Glyph.MUTE, if (Nav.voice) "Stem uitzetten" else "Stem aanzetten") { ui.speak(!Nav.voice) }
-            if (!ui.control.centred) Tap(Glyph.LOCATE, "Terug naar mijn positie") { ui.control.recentre(state.route.flavour.travel, density, near) }
+            TurnButton(ui.control)
+            SideButton(Glyph.LOCATE, "Centreren op mijn locatie", ui.control.centred) { ui.control.recentre(state.route.flavour.travel, density, near) }
         }
     }
 

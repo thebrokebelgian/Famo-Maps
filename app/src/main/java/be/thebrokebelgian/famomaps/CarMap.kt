@@ -85,7 +85,7 @@ class CarMap(private val car: CarContext, private val tools: Tools) : SurfaceCal
     fun dress() {
         control?.show(Look(car.isDarkMode, BaseMap.PLAIN, emptySet(), emptySet(), emptySet()))
         frame()
-        if (nav == null && Locator.allowed(car)) control?.follow(Follow.NORTH)
+        if (nav == null && Locator.allowed(car)) control?.home()
         draw()
     }
     /** Je positie komt in het vrije deel van het scherm, wat lager dan het midden: wat komt is belangrijker dan wat voorbij is. */
@@ -98,11 +98,11 @@ class CarMap(private val car: CarContext, private val tools: Tools) : SurfaceCal
     fun show(state: NavState?) {
         val before = nav
         nav = state?.takeIf { it.car }
-        if (nav == null && before != null) { control?.stopGuiding(); control?.showRoutes(null); control?.mark(null); control?.follow(Follow.NORTH) }
+        if (nav == null && before != null) { control?.stopGuiding(); control?.showRoutes(null); control?.mark(null); control?.home() }
         draw()
     }
     /** Routes om uit te kiezen, met de gekozen route in beeld. */
-    fun offer(routes: List<Route>, chosen: Int, live: List<RoadState?> = emptyList()) { plan = if (routes.isEmpty()) null else routes to chosen; roads = live; if (routes.isEmpty() && nav == null) { control?.showRoutes(null); control?.mark(null); control?.follow(Follow.NORTH) }; draw() }
+    fun offer(routes: List<Route>, chosen: Int, live: List<RoadState?> = emptyList()) { plan = if (routes.isEmpty()) null else routes to chosen; roads = live; if (routes.isEmpty() && nav == null) { control?.showRoutes(null); control?.mark(null); control?.home() }; draw() }
 
     private fun draw() {
         val c = control ?: return
@@ -120,6 +120,6 @@ class CarMap(private val car: CarContext, private val tools: Tools) : SurfaceCal
         val edge = 32; val (w, h) = size
         c.fit(Box(all.minOf { it.box.south }, all.minOf { it.box.west }, all.maxOf { it.box.north }, all.maxOf { it.box.east }), clear.left + edge, clear.top + edge, w - clear.right + edge, h - clear.bottom + edge)
     }
-    fun recentre() { if (nav != null) control?.recentre(Travel.CAR, car.resources.displayMetrics.density) else control?.follow(Follow.NORTH) }
+    fun recentre() { if (nav != null) control?.recentre(Travel.CAR, car.resources.displayMetrics.density) else control?.home() }
     fun zoom(by: Double) { control?.scale(by, null, null) }
 }
