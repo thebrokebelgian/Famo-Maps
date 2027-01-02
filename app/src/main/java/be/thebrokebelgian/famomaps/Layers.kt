@@ -5,6 +5,8 @@ enum class Cycle(val label: String) { NODES("Knooppunten"), PATHS("Fietspaden"),
 enum class Ov(val label: String) { TRAIN("Trein"), TRAM("Tram"), BUS("Bus"), BOAT("Veer en waterbus");
     companion object { val LINES = listOf(TRAIN, TRAM, BUS) }
 }
+/** De autolaag. [MapControl] tekent ze zelf, niet de kaartstijl. */
+enum class Auto(val label: String) { FLOW("Files"), NEWS("Meldingen") }
 /** Zaken en plekken uit OpenStreetMap, volgens hun soort in de kaarttegels. */
 enum class Venue(val label: String, val color: Int, val glyph: Glyph, vararg kinds: String) {
     FOOD("Eten en drinken", 0xD9363E, Glyph.FOOD, "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream"),
@@ -33,7 +35,7 @@ data class Pick<T>(val on: Boolean, val parts: Set<T>) {
 data class Look(
     val dark: Boolean, val base: BaseMap, val cycle: Set<Cycle> = setOf(Cycle.PATHS),
     val ov: Set<Ov> = emptySet(), val relief: Set<Relief> = Relief.entries.toSet(),
-    val spots: Set<Venue> = emptySet(), val depth: Boolean = false
+    val spots: Set<Venue> = emptySet(), val depth: Boolean = false, val auto: Set<Auto> = emptySet()
 ) {
     fun sameStyle(other: Look?) = other != null && other.dark == dark && other.base == base
 }

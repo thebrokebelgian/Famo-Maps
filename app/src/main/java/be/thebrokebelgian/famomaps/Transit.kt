@@ -140,7 +140,7 @@ class Transit {
             val from = halt(o.getJSONObject("from"), true); val to = halt(o.getJSONObject("to"), false)
             return Leg(ride, line(o, ride), o.text("headsign")?.let(Latin::of), o.text("agencyName"), color(o, ride),
                 from.copy(time = from.time ?: Instant.parse(o.getString("startTime"))), to.copy(time = to.time ?: Instant.parse(o.getString("endTime"))),
-                o.optJSONArray("intermediateStops").objects().map { halt(it, true) }, path.ifEmpty { listOf(from.at, to.at) }, o.optBoolean("realTime"), o.optBoolean("cancelled"), o.optDouble("distance", 0.0),
+                o.optJSONArray("intermediateStops").objects().map { halt(it, true) }, path.ifEmpty { listOf(from.at, to.at) }.let { if (ride == Ride.TRAIN) Rails.fix(it) else it }, o.optBoolean("realTime"), o.optBoolean("cancelled"), o.optDouble("distance", 0.0),
                 o.optJSONArray("alerts").objects().mapNotNull { it.text("headerText") }.distinct(), o.text("tripId"), number(o))
         }
 

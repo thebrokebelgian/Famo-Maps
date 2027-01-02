@@ -44,6 +44,22 @@ class Roads(private val context: Context) {
     private val speeds = Kept("snelheden Vlaanderen", 90_000) { get(Traffic.SPEEDS) { Traffic.speeds(it, Instant.now()) } }
     private val dutchReports = Kept("meldingen Nederland", 120_000) { get(Traffic.DUTCH_REPORTS) { Traffic.reports(GZIPInputStream(it, 1 shl 16), dutch = true) } }
     private val dutchSpeeds = Kept("snelheden Nederland", 150_000) { get(Traffic.DUTCH_SPEEDS) { Traffic.dutchSpeeds(GZIPInputStream(it, 1 shl 16), Instant.now()) } }
+    private var stretches: List<Traffic.Stretch>? = null
+    class Scene(val strips: List<Traffic.Strip>, val signs: List<Traffic.Sign>)
+    /** Alles voor de autolaag in dit beeld. [german]: de Duitse snelwegen die erop staan. Null als geen enkele bron antwoordt. */
+    suspend fun scene(view: Box, german: Set<String>): Scene? = one.withLock { coroutineScope {
+        fun inside(b: Box) = view.south < b.north && view.north > b.south && view.west < b.east && view.east > b.west
+        val flemish = inside(Traffic.FLANDERS); val north = inside(Box(50.75, 3.35, 53.56, 7.23))
+        val lines = stretches ?: withContext(Dispatchers.IO) { attempt("wegen") { Traffic.stretches(context.assets.open("wegen.bin")) } }.orEmpty().also { stretches = it }
+        val m = listOfNotNull(speeds.takeIf { flemish }, dutchSpeeds.takeIf { north }).map { async { it.get() } }; val t = listOfNotNull(reports.takeIf { flemish }, dutchReports.takeIf { north }).map { async { it.get() } }
+        val q = german.take(12).map { async { jams(it).get() } }; val c = german.take(12).map { async { closed(it).get() } }
+        val speed = m.awaitAll(); val news = (t + c).awaitAll(); val files = q.awaitAll()
+        if ((speed + news + files).let { it.isNotEmpty() && it.all { x -> x == null } }) return@coroutineScope null
+        withContext(Dispatchers.Default) { Scene(Traffic.strips(lines, HashMap<Int, Traffic.Speed>().apply { speed.forEach { it?.let(::putAll) } }, files.flatMap { it.orEmpty() }), Traffic.signs(news.flatMap { it.orEmpty() }, Instant.now())) }
+    } }
+    private fun jams(road: String) = queues.getOrPut(road) { Kept("files $road", 120_000) { get(Traffic.german(road, "warning")) { Traffic.queues(it.reader().readText()) } } }
+    private fun closed(road: String) = shut.getOrPut(road) { Kept("afsluitingen $road", 180_000) { get(Traffic.german(road, "closure")) { Traffic.shut(it.reader().readText()) } } }
+
     private val queues = HashMap<String, Kept<List<Traffic.Queue>>>()
     private val shut = HashMap<String, Kept<List<Report>>>()
 
@@ -53,11 +69,11 @@ class Roads(private val context: Context) {
         val roads = routes.filter { Traffic.through(it, Traffic.GERMANY) }.flatMap { it.highways }.distinct().take(8)
         if (!flemish && !north && roads.isEmpty()) return@coroutineScope routes.map { null }
         // Alles tegelijk ophalen: de traagste bepaalt hoe lang je wacht.
-        val told = listOfNotNull(reports.takeIf { flemish }, dutchReports.takeIf { north }).map { async { it.get() } } + roads.map { r -> async { shut.getOrPut(r) { Kept("afsluitingen $r", 180_000) { get(Traffic.german(r, "closure")) { Traffic.shut(it.reader().readText()) } } }.get() } }
+        val told = listOfNotNull(reports.takeIf { flemish }, dutchReports.takeIf { north }).map { async { it.get() } } + roads.map { r -> async { closed(r).get() } }
         val measured = ArrayList<Deferred<Map<Int, Traffic.Speed>?>>(); val places = ArrayList<Site>()
         if (flemish) { if (sites == null) sites = attempt("meetlussen", ::loops); sites?.let { places += it; measured += async { speeds.get() } } }
         if (north) { if (dutch == null) dutch = attempt("meetpunten Nederland") { withContext(Dispatchers.IO) { Traffic.dutchSites(context.assets.open("meetnl.bin")) } }; dutch?.let { places += it; measured += async { dutchSpeeds.get() } } }
-        val jammed = roads.map { r -> async { queues.getOrPut(r) { Kept("files $r", 120_000) { get(Traffic.german(r, "warning")) { Traffic.queues(it.reader().readText()) } } }.get() } }
+        val jammed = roads.map { r -> async { jams(r).get() } }
         val t = told.awaitAll(); val m = measured.awaitAll(); val q = jammed.awaitAll()
         if (t.all { it == null } && m.all { it == null } && q.all { it == null }) return@coroutineScope routes.map { null }
         val all = HashMap<Int, Traffic.Speed>().apply { m.forEach { it?.let(::putAll) } }; val news = t.flatMap { it.orEmpty() }; val files = q.flatMap { it.orEmpty() }

@@ -242,6 +242,38 @@ object Traffic {
         return out
     }
 
+    // Op de kaart
+
+    /** Het stuk weg bij een meetpunt (zie tools/wegen.py). [fast]: een snelweg of autoweg. [free]: hoe snel je er mag, in km/u. */
+    class Stretch(val ids: IntArray, val fast: Boolean, val free: Int, val line: List<Point>)
+
+    fun stretches(input: InputStream): List<Stretch> = java.io.DataInputStream(input.buffered(1 shl 16)).use { d ->
+        val magic = ByteArray(4); d.readFully(magic); require(String(magic) == "WEG1") { "Onbekend bestand" }
+        List(d.readInt()) {
+            val n = d.readUnsignedByte(); val rank = d.readUnsignedByte(); val free = d.readUnsignedByte(); val size = d.readUnsignedByte(); val ids = IntArray(n) { d.readInt() }
+            var y = d.readInt(); var x = d.readInt()
+            Stretch(ids, rank <= 1, free, ArrayList<Point>(size).apply { add(Point(y / 1e5, x / 1e5)); repeat(size - 1) { y += d.readShort(); x += d.readShort(); add(Point(y / 1e5, x / 1e5)) } })
+        }
+    }
+
+    /** Hoe vlot het gaat. In een straat met lichten is de helft van de toegelaten snelheid gewoon; op een snelweg is dat file. */
+    enum class Flow(val label: String, val color: Int) { FREE("Vlot", 0x2E9E5B), SLOW("Vertraagd", 0xF59E0B), JAM("File", 0xE02424), STILL("Bijna stil", 0x7F1D1D);
+        companion object { fun of(speed: Double, free: Int, fast: Boolean): Flow { val s = speed / free; return if (fast) { if (s >= .75) FREE else if (s >= .5) SLOW else if (s >= .2) JAM else STILL } else if (s >= .45) FREE else if (s >= .3) SLOW else if (s >= .12) JAM else STILL } }
+    }
+    class Strip(val line: List<Point>, val flow: Flow, val speed: Int, val fast: Boolean)
+    fun strips(all: List<Stretch>, speeds: Map<Int, Speed>, queues: List<Queue> = emptyList()): List<Strip> = all.mapNotNull { s ->
+        val seen = s.ids.toList().mapNotNull(speeds::get); val n = seen.sumOf { it.count }; if (n == 0) return@mapNotNull null
+        val v = seen.sumOf { it.speed * it.count } / n
+        Strip(s.line, Flow.of(v, s.free, s.fast), Math.round(v).toInt(), s.fast)
+    } + queues.map { q -> val v = q.speed ?: 30; Strip(q.line, if (v < 20) Flow.STILL else Flow.JAM, v, true) }
+
+    /** Een melding als punt op de kaart, in het midden van haar lijn. */
+    class Sign(val at: Point, val kind: Hazard, val since: Instant?, val until: Instant?)
+    fun signs(all: List<Report>, now: Instant): List<Sign> = all.filter { (it.since == null || it.since <= now) && (it.until == null || it.until > now) && it.kind !in listOf(Hazard.QUEUE, Hazard.BLOCKED) }
+        .map { r -> val l = r.lines.maxBy { it.size }; Sign(l[l.size / 2], r.kind, r.since, r.until) }
+        // Dezelfde werf komt vaak in stukken en voor beide richtingen.
+        .groupBy { Triple(it.kind, Math.round(it.at.lat * 200), Math.round(it.at.lon * 130)) }.values.map { it.first() }
+
     // Duitsland
 
     /** Een file zoals de Autobahn GmbH ze geeft: waar, hoe snel en hoeveel tijd ze kost. */

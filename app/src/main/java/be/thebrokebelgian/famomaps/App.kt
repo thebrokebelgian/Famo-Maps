@@ -91,10 +91,11 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.venues.shown, ui.depth)
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.venues.shown, ui.depth, ui.auto.shown)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
+    if (ui.auto.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.flow.tick(); delay(1500) } }
     if (ui.velo.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.velo.tick(); delay(2000) } }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
@@ -401,6 +402,11 @@ fun LayersSheet(ui: Ui, onClose: () -> Unit) {
                 Parts(row, ui.cycle.shown, { it.label }, { when (it) { Cycle.NODES -> tint(MapStyle.nodeColor(night)); Cycle.PATHS -> tint(MapStyle.cycleColor(night)); Cycle.VELO -> Color(0xFF000000 or VeloLevel.EMPTY.color.toLong()) } }) { ui.pickCycle(ui.cycle.flip(it)) }
             }
             if (Cycle.VELO in ui.cycle.shown) VeloLegend()
+        }
+        ToggleRow("Auto", ui.auto.on, "Files en meldingen, live", framed = false, leading = { LayerIcon(Glyph.CAR, Color(0xFF000000 or Traffic.Flow.JAM.color.toLong())) }) { ui.pickAuto(ui.auto.turn(it, Auto.entries)) }
+        if (ui.auto.on) {
+            Parts(Auto.entries, ui.auto.shown, { it.label }, { if (it == Auto.FLOW) Color(0xFF000000 or Traffic.Flow.JAM.color.toLong()) else Color(0xFFB45309) }) { ui.pickAuto(ui.auto.flip(it)) }
+            if (Auto.FLOW in ui.auto.shown) FlowLegend()
         }
         ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen, haltes en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.LINES + Ov.BOAT)) }
         if (ui.ov.on) {
