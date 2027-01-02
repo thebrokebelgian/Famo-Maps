@@ -188,4 +188,15 @@ class FamoTest {
             assertEquals("rij $y", signed(left[y * 256 + 255]) + step.toFloat(), signed(right[y * 256]).toFloat(), 12f)
         }
     }
+
+    @Test fun updatesHerkennen() {
+        fun json(tag: String, body: String, pre: Boolean = false, file: String = "FamoMaps.apk", host: String = "https://github.com/thebrokebelgian/Famo-Maps/releases/download/x/") =
+            org.json.JSONObject().put("tag_name", tag).put("body", body).put("prerelease", pre).put("assets", org.json.JSONArray().put(org.json.JSONObject().put("name", "ov.pmtiles")).put(org.json.JSONObject().put("name", file).put("size", 5L).put("digest", "sha256:" + "a".repeat(64)).put("browser_download_url", host + file))).toString()
+        val r = Release.read(json("v1.10", "### Nieuw\r\n- **Knooppunten**: [lijst](https://x)\n\nSHA-256 van het certificaat: `1`"))!!
+        assertEquals("1.10", r.name); assertNull(r.code); assertEquals("a".repeat(64), r.sha); assertEquals("Nieuw\n• Knooppunten: lijst", r.notes)
+        assertTrue(r.newer("1.9", 99)); assertFalse(r.newer("1.10.0", 1)); assertFalse(r.newer("1.10.1", 1)); assertFalse(r.newer("2", 1))
+        val t = Release.read(json("test", "Versie 1.2 (39).\n\nIets nieuws", true))!!
+        assertTrue(t.test && t.newer("1.2", 38)); assertFalse(t.newer("1.2", 39)); assertEquals(39, t.code)
+        assertNull("geen versie te lezen", Release.read(json("test", "Gebouwd uit main"))); assertNull("geen APK", Release.read(json("v2", "", file = "x.zip"))); assertNull("vreemd adres", Release.read(json("v2", "", host = "https://elders.be/")))
+    }
 }

@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); asked(intent) }
 
+    override fun onResume() { super.onResume(); ui.updates.back() }
+
     override fun onStop() {
         super.onStop()
         ui.rememberView()
@@ -85,6 +87,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val venues: Pick<Venue> get() = if (quiet && Nav.state != null) spots.copy(on = false) else spots
     fun pickSpots(v: Pick<Venue>) { quiet = false; spots = v; store.spots = v }
     val infos = PlaceInfos()
+    val updates = Updates(app, viewModelScope)
     var depth by mutableStateOf(store.depth); private set
     fun showDepth(on: Boolean) { depth = on; store.depth = on }
     fun flip(r: Relief) { relief = if (r in relief) relief - r else relief + r; store.relief = relief }

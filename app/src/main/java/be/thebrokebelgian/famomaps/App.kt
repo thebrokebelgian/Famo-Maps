@@ -76,13 +76,15 @@ fun FamoApp(ui: Ui) {
     val dark = isDark
     val overlay = remember { Overlay() }
     val app = LocalContext.current
+    var searching by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val text = Crash.take(app)
         if (text != null) overlay.show { CrashModal(text, overlay::close) }
+        // Niet onderweg: wie navigeert of plant, wil nu geen vraag over een update.
+        ui.updates.daily()?.let { r -> if (overlay.content == null && Nav.state == null && ui.plan == null && !searching) overlay.show { UpdateModal(ui, r, overlay::close) } }
     }
     val content = rememberLayerBackdrop()
     val scene = rememberLayerBackdrop()
-    var searching by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val start = remember { ui.start.let { CameraPosition.Builder().target(LatLng(it.first, it.second)).zoom(it.third).build() } }
     LaunchedEffect(ui.heard) { if (ui.heard > 0) { ui.select(null); searching = true } }
@@ -532,10 +534,12 @@ private fun Settings(ui: Ui) {
                 }
             }
         }
+        SectionTitle("Updates")
+        UpdateCard(ui)
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met de treinlaag aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Zijn er geen uren bekend, dan kan je ze laten opzoeken: je browser opent dan Qwant met de naam en straat van die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Spreek je een bestemming in, dan verwerkt de spraakdienst van je telefoon dat, meestal die van Google. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met de treinlaag aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Voor updates kijkt de app twee keer per dag op GitHub; die ziet enkel je IP-adres en je versie. Zijn er geen uren bekend, dan kan je ze laten opzoeken: je browser opent dan Qwant met de naam en straat van die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Spreek je een bestemming in, dan verwerkt de spraakdienst van je telefoon dat, meestal die van Google. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }

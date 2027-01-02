@@ -19,6 +19,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Android Auto**: navigeren met de auto op het scherm van je wagen, met je bewaarde plekken, zoeken, inspreken en live verkeer. Fietsen, wandelen en openbaar vervoer blijven op de telefoon. Zie hieronder.
 - **DeWaterbus en het Sint-Annaveer** in Antwerpen: aanlegplaatsen op de kaart en in het zoeken, vertrektijden, alle haltes per afvaart, en in de reisplanner (één boot, zonder overstap op tram of bus). De dienstregeling zit in de app en is niet live.
 - **Rijdende treinen** op de kaart, als onderdeel van de OV-laag, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
+- **Updates** vanuit de app: ze kijkt op GitHub of er een nieuwe uitgave is, controleert de download en laat Android ze installeren. Testversies kan je er bij Instellingen bij nemen.
 - **Zoeken** naar plaatsen, adressen en haltes, getypt of ingesproken.
 - **Bewaarde plekken** en je eigen positie volgen.
 - **Offline**: wat je bekeek blijft bewaard, en je kan kaartgebieden en routegegevens vooraf downloaden.
@@ -30,6 +31,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Heights.kt` leest hoogtetegels. `Contours.kt` maakt er hoogtelijnen van, `Shade.kt` reliëfschaduw met de formule van Organic Maps (licht uit het noordwesten, 45°).
 - `Route.kt` leest een route van BRouter, `Guide.kt` volgt ze en beslist wat er gezegd wordt (zonder Android, dus volledig getest), `Names.kt` haalt straatnamen uit de kaarttegels.
 - `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
+- `Updates.kt` zoekt en installeert nieuwe versies. Bij een uitgave moet de tag de versie zijn (`v1.2`), met één APK erbij. Bij testversies schrijft de werkstroom versie en nummer in de tekst.
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
 - `Trip.kt` begeleidt je door een reis met het openbaar vervoer (zonder Android, dus volledig getest), `TripViews.kt` toont de stappen.

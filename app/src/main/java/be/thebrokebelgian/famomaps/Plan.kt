@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -400,7 +401,9 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         TurnCard(state)
         if (car && p != null) { Ahead(state, p); state.offer?.let { OfferCard(it) } }
         val coming = if (p != null && p.onRoute && !p.arrived) state.route.nodes.filter { it.at > p.along } else emptyList()
-        if (coming.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).glass(26.dp, Material.MODAL).edge(RoundedCornerShape(26.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        val sheet = LocalOverlay.current
+        if (coming.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).glass(26.dp, Material.MODAL).edge(RoundedCornerShape(26.dp))
+            .clickable(role = Role.Button, onClickLabel = "Alle knooppunten tonen") { sheet.show { NodesModal(sheet::close) } }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NodeBadge(coming[0].number)
             Text("over ${distance(coming[0].at - p!!.along)}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -486,6 +489,35 @@ fun TurnCard(state: NavState, /** Waar dit stuk eindigt: je bestemming, of de ha
         }
     }
 }
+
+/** Alle knooppunten van de route, in de volgorde waarin je ze tegenkomt. Loopt mee terwijl je rijdt. */
+@Composable
+fun NodesModal(onClose: () -> Unit) {
+    val state = Nav.state
+    val nodes = state?.route?.nodes.orEmpty()
+    // Gestopt, of een nieuwe route zonder knooppunten.
+    if (nodes.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
+    val along = state?.progress?.along ?: 0.0
+    val next = nodes.indexOfFirst { it.at > along }
+    val scheme = MaterialTheme.colorScheme
+    LiquidModal("Knooppunten", onClose, dismiss = "Sluiten") {
+        Detail(if (next < 0) "Je bent ze alle ${nodes.size} voorbij." else "Nog ${nodes.size - next} van de ${nodes.size}. Eronder staat hoe ver het nog is.")
+        nodes.withIndex().chunked(NODES_PER_ROW).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { (i, n) ->
+                    val done = next < 0 || i < next
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (i == next) scheme.primary.copy(alpha = .18f) else Color.Transparent).padding(vertical = 7.dp).alpha(if (done) .45f else 1f)
+                        .semantics(mergeDescendants = true) { contentDescription = "Knooppunt ${n.number}, " + if (done) "voorbij" else "over ${distance(n.at - along)}" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        NodeBadge(n.number)
+                        Text(if (done) "voorbij" else distance(n.at - along), style = MaterialTheme.typography.labelSmall, color = if (i == next) scheme.onSurface else scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
+                }
+                repeat(NODES_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+private const val NODES_PER_ROW = 5
 
 /** De eerstvolgende file of melding op je weg. */
 @Composable

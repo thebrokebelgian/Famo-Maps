@@ -181,11 +181,13 @@ jobs:
           TEKENSLEUTEL: ${{ secrets.TEKENSLEUTEL }}
         run: |
           mkdir uit
+          # De app leest hier de versie uit om te weten of er een update is, zie Updates.kt.
+          versie() { echo "$("$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging uit/FamoMaps.apk | sed -n "s/^package: .*versionCode='\([0-9]*\)' versionName='\([0-9.]*\)'.*/Versie \2 (\1)./p")" > uit/versie.txt; git log -1 --format=%s > uit/nieuw.txt; cat uit/versie.txt uit/nieuw.txt; grep -q Versie uit/versie.txt; }
           if [ -z "$TEKENSLEUTEL" ]; then
             echo "::warning::Het secret TEKENSLEUTEL ontbreekt: deze APK is een debug-build met de openbare sleutel, niet geschikt als uitgave."
             cp app/build/outputs/apk/debug/app-debug.apk uit/FamoMaps.apk
             echo "Debug-build met de openbare testsleutel, niet geschikt als uitgave." > uit/sleutel.txt
-            exit 0
+            versie; exit 0
           fi
           export FAMO_SLEUTEL="$RUNNER_TEMP/famomaps.p12"
           trap 'rm -f "$FAMO_SLEUTEL"' EXIT
@@ -195,6 +197,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs uit/FamoMaps.apk | tee "$RUNNER_TEMP/handtekening.txt"
           grep -q 100d8bcf35fe1532751a18244d8e0fd40d4809c57bb23dada957ca84bc75cd13 "$RUNNER_TEMP/handtekening.txt" || { echo "::error::Het secret TEKENSLEUTEL bevat een andere sleutel dan die van Famo Maps."; exit 1; }
           echo "Release-build, getekend met de sleutel van Famo Maps." > uit/sleutel.txt
+          versie
       - uses: actions/upload-artifact@v4
         with:
           name: FamoMaps
@@ -215,4 +218,5 @@ jobs:
           mv FamoMaps/FamoMaps.apk FamoMaps.apk
           gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Testversie" --notes ""
           gh release upload test FamoMaps.apk knopen/knopen.bin knopen/knopen.pmtiles ov/ov.pmtiles uitstap/uitstap.json uitstap/lez.json --clobber
-          gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren. $(cat FamoMaps/sleutel.txt)"
+          { cat FamoMaps/versie.txt; echo; cat FamoMaps/nieuw.txt; echo; echo "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren. $(cat FamoMaps/sleutel.txt)"; } > notities.md
+          gh release edit test --notes-file notities.md

@@ -115,6 +115,16 @@ class Store(context: Context) {
         get() = prefs.getBoolean("spreken", true)
         set(v) = prefs.edit().putBoolean("spreken", v).apply()
     fun forgetGoogle() = prefs.edit().remove("zaaktab").remove("google-open").remove("reviews").apply()
+    var testVersions: Boolean
+        get() = prefs.getBoolean("testversies", false)
+        set(v) = prefs.edit().putBoolean("testversies", v).apply()
+    var updateLooked: Long
+        get() = prefs.getLong("update-gekeken", 0)
+        set(v) = prefs.edit().putLong("update-gekeken", v).apply()
+    /** De versie waarbij je "Later" koos: die meldt de app niet opnieuw, ze blijft wel bij Instellingen staan. */
+    var updateSkipped: String?
+        get() = prefs.getString("update-later", null)
+        set(v) = prefs.edit().putString("update-later", v).apply()
     var travel: Travel
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()
