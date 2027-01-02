@@ -229,8 +229,19 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     var onNode: ((String, Point) -> Unit)? = null
 
     // Autolaag
-    private var scene: Roads.Scene? = null
-    fun flow(s: Roads.Scene?) { if (s == null && scene == null) return; scene = s; map?.style?.takeIf { it.isFullyLoaded }?.let(::flow) }
+    /** Klaar om te tekenen. Duizenden wegen omzetten duurt te lang voor de hoofddraad: dan reageert de kaart even niet. */
+    class Drawn(val lines: FeatureCollection, val points: FeatureCollection)
+    private var drawn: Drawn? = null
+    /** Wat de kaart al kreeg, om het niet nog eens te sturen bij elke schakelaar. */
+    private var sent: Pair<FeatureCollection?, FeatureCollection?> = null to null
+    suspend fun flow(s: Roads.Scene?) {
+        if (s == null && drawn == null) return
+        drawn = if (s == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Drawn(
+            FeatureCollection.fromFeatures(s.strips.map { x -> Feature.fromGeometry(LineString.fromLngLats(x.line.map { org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat) })).apply { addStringProperty("kleur", "#%06X".format(x.flow.color)); addNumberProperty("erg", x.flow.ordinal); addNumberProperty("groot", if (x.fast) 1 else 0) } }),
+            FeatureCollection.fromFeatures(s.signs.map { x -> Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(x.at.lon, x.at.lat)).apply { addStringProperty("naam", x.kind.label); addStringProperty("stand", FlowLayer.detail(x)); addStringProperty("beeld", "$FLOW-${x.kind.name}"); addNumberProperty("rang", x.kind.ordinal) } })) }
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::flow)
+    }
+    fun clearFlow() { if (drawn == null) return; drawn = null; map?.style?.takeIf { it.isFullyLoaded }?.let(::flow) }
     /** De Duitse snelwegen in beeld, zoals ze op de kaart genummerd staan. */
     fun highways(): Set<String> {
         val m = map ?: return emptySet(); val view = RectF(0f, 0f, m.width, m.height)
@@ -239,15 +250,13 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             .flatMap { it.text("ref").orEmpty().split(';') }.mapNotNull { Drive.number(it) }.filter { it.startsWith("A") }.toSet()
     }
     private fun flow(style: Style) {
-        val auto = shown?.auto.orEmpty(); val all = scene
-        val strips = if (Auto.FLOW !in auto || all == null) emptyList() else all.strips.map { s ->
-            Feature.fromGeometry(LineString.fromLngLats(s.line.map { org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat) })).apply { addStringProperty("kleur", "#%06X".format(s.flow.color)); addNumberProperty("erg", s.flow.ordinal); addNumberProperty("groot", if (s.fast) 1 else 0) } }
-        val signs = if (Auto.NEWS !in auto || all == null) emptyList() else all.signs.map { s ->
-            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(s.at.lon, s.at.lat)).apply { addStringProperty("naam", s.kind.label); addStringProperty("stand", FlowLayer.detail(s)); addStringProperty("beeld", "$FLOW-${s.kind.name}"); addNumberProperty("rang", s.kind.ordinal) } }
+        val auto = shown?.auto.orEmpty(); val none = FeatureCollection.fromFeatures(emptyList<Feature>())
+        val strips = drawn?.lines?.takeIf { Auto.FLOW in auto } ?: none; val signs = drawn?.points?.takeIf { Auto.NEWS in auto } ?: none
         val lines = style.getSourceAs<GeoJsonSource>(FLOW); val points = style.getSourceAs<GeoJsonSource>("$FLOW-melding")
-        if (lines != null && points != null) { lines.setGeoJson(FeatureCollection.fromFeatures(strips)); points.setGeoJson(FeatureCollection.fromFeatures(signs)); return }
-        if (strips.isEmpty() && signs.isEmpty()) return
-        style.addSource(GeoJsonSource(FLOW, FeatureCollection.fromFeatures(strips))); style.addSource(GeoJsonSource("$FLOW-melding", FeatureCollection.fromFeatures(signs)))
+        if (lines != null && points != null) { if (strips !== sent.first) lines.setGeoJson(strips); if (signs !== sent.second) points.setGeoJson(signs); sent = strips to signs; return }
+        if (strips === none && signs === none) return
+        sent = strips to signs
+        style.addSource(GeoJsonSource(FLOW, strips)); style.addSource(GeoJsonSource("$FLOW-melding", signs))
         fun line(id: String, filter: Expression, from: Float) = LineLayer(id, FLOW).withFilter(filter).withProperties(
             PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), PropertyFactory.lineCap(Property.LINE_CAP_BUTT), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             // Elke rijrichting een eigen kant: van ver liggen ze anders op elkaar.

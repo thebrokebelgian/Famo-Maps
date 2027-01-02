@@ -5,7 +5,7 @@ import kotlin.math.*
 /** Punt op aarde in graden. */
 data class Point(val lat: Double, val lon: Double)
 
-data class Box(val south: Double, val west: Double, val north: Double, val east: Double)
+data class Box(val south: Double, val west: Double, val north: Double, val east: Double) { fun holds(p: Point) = p.lat in south..north && p.lon in west..east }
 
 data class TileId(val z: Int, val x: Int, val y: Int)
 

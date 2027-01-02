@@ -245,7 +245,7 @@ object Traffic {
     // Op de kaart
 
     /** Het stuk weg bij een meetpunt (zie tools/wegen.py). [fast]: een snelweg of autoweg. [free]: hoe snel je er mag, in km/u. */
-    class Stretch(val ids: IntArray, val fast: Boolean, val free: Int, val line: List<Point>)
+    class Stretch(val ids: IntArray, val fast: Boolean, val free: Int, val line: List<Point>) { fun within(b: Box) = b.holds(line.first()) || b.holds(line.last()) }
 
     fun stretches(input: InputStream): List<Stretch> = java.io.DataInputStream(input.buffered(1 shl 16)).use { d ->
         val magic = ByteArray(4); d.readFully(magic); require(String(magic) == "WEG1") { "Onbekend bestand" }
