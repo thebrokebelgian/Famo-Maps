@@ -31,15 +31,15 @@ for t in sys.argv[1:]:
 beeld() { adb shell am force-stop $P; printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"beeld\">$2</string>$3</map>" > /tmp/famo.xml
   adb push /tmp/famo.xml /data/local/tmp/famo.xml >/dev/null; adb shell chmod 644 /data/local/tmp/famo.xml; adb shell "run-as $P sh -c 'mkdir -p shared_prefs; cat /data/local/tmp/famo.xml > shared_prefs/famo.xml'"
   adb shell am start -W -n $P/.MainActivity >/dev/null; sleep ${W:-28}; foto $1; echo "$1 $(date +%T) leeft: $(adb shell pidof $P)"; }
-A='<boolean name="autolaag" value="true" />'
-W=45 beeld a-vlaanderen "51.05;4.35;9.3" "$A"
-beeld b-antwerpen "51.215;4.43;12.2" "$A"
-beeld c-randstad "52.05;4.75;9.3" "$A"
-beeld d-utrecht "52.075;5.09;12.5" "$A"
-beeld e-ruhr "51.45;7.0;9.3" "$A"
-beeld f-donker "51.215;4.43;11" "$A<string name=\"thema\">DARK</string>"
-adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb shell cat /sdcard/u.xml | grep -o 'content-desc="[^"]*"' | sort -u | head -20
-tik Kaartlagen Lagen; sleep 4; foto g-lagen; adb shell input swipe 540 1900 540 700 400; sleep 3; foto h-lagen2
-beeld i-treinen "51.18;4.30;11.3" '<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'
-sleep 25; foto j-treinen
-adb logcat -d | grep -E "AndroidRuntime.*(FATAL|Exception|at be)|FamoVerkeer|FamoMaps|Roads|Verkeer|kB" | cut -c1-200 | tail -40
+A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'
+echo "crash voor start"; adb logcat -b crash -d | tail -3
+ronde() { beeld "$@"; [ -n "$(adb shell pidof $P)" ] || { echo "WEG: $1"; adb logcat -b crash -d | tail -45 | cut -c1-200; adb logcat -b events -d | grep -E "famomaps" | grep -E "am_(crash|kill|proc_died|proc_start|finish|anr)|wm_(finish|destroy)" | tail -8 | cut -c1-220; adb logcat -b crash -c; adb logcat -b events -c; }; }
+W=32
+ronde a-gewoon "51.215;4.43;12.2" ''
+ronde b-antwerpen "51.215;4.43;12.2" "$A"
+ronde c-treinen "51.18;4.30;11.3" "$T"
+ronde d-utrecht "52.075;5.09;12.5" "$A"
+ronde e-ruhr "51.45;7.0;9.3" "$A"
+ronde f-gewoon "51.0;4.0;9.0" ''
+ronde g-straat "51.205;4.43;14.5" "$A"
+ronde h-alles "51.05;4.35;9.3" "$A$T"
