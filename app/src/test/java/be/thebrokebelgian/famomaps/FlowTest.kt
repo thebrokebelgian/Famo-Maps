@@ -13,7 +13,7 @@ class FlowTest {
     private fun rails(): Rails {
         val bend = (0..18).map { a -> Math.toRadians(a * 5.0).let { p(5000 + 1500 * Math.sin(it), 1500 * (1 - Math.cos(it))) } }
         val nodes = listOf(p(0.0), p(5000.0), p(20_000.0), p(6500.0, 12_000.0))
-        return Rails(nodes, listOf(Rails.Edge(0, 1, listOf(nodes[0], nodes[1])), Rails.Edge(1, 2, listOf(nodes[1], nodes[2])), Rails.Edge(1, 3, bend + nodes[3])))
+        return Rails.of(4, listOf(Triple(0, 1, listOf(nodes[0], nodes[1])), Triple(1, 2, listOf(nodes[1], nodes[2])), Triple(1, 3, bend + nodes[3])))
     }
 
     @Test fun treinVolgtHetSpoorWaarDeBronEenRechteLijnGeeft() {
