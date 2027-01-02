@@ -69,16 +69,28 @@ class NodeTest {
     @Test fun stemTussenKnooppunten() {
         // Afslag op weg naar het eerste knooppunt, op het eerste knooppunt zelf, ertussen, op het laatste en erna.
         val said = ride(4000, listOf(Side.LEFT to 400, Side.RIGHT to 1000, Side.LEFT to 1500, Side.AROUND to 1700, Side.RIGHT to 2200, Side.LEFT to 3000, Side.RIGHT to 3500), listOf("12" to 1000, "04" to 2000, "56" to 3000))
-        assertEquals(listOf("Over 400 meter links.", "Over 100 meter links.", "Links.", "Volg de weg 600 meter tot knooppunt 12.", "Rij verder naar knooppunt 4.", "Rij verder naar knooppunt 56.", "Dit is je laatste knooppunt.",
+        assertEquals(listOf("Je eerste knooppunt is 12. Over 400 meter links.", "Over 100 meter links.", "Links.", "Volg de weg 600 meter tot knooppunt 12.", "Rij verder naar knooppunt 4.", "Rij verder naar knooppunt 56.", "Dit is je laatste knooppunt.",
             "Links.", "Over 100 meter rechts.", "Rechts.", "Over 200 meter ben je er.", "Je bent er."), said.map { it.second.replace("Over 150 meter ben", "Over 200 meter ben") })
         assertEquals("vlak voor het knooppunt", listOf(950, 1950), said.filter { "Rij verder" in it.second }.map { it.first })
     }
 
     @Test fun routeDieEindigtOpEenKnooppunt() {
-        assertEquals(listOf("Volg de weg 500 meter tot knooppunt 7.", "Rij verder naar knooppunt 8.", "Je bent er."), ride(2000, listOf(Side.LEFT to 900), listOf("7" to 500, "08" to 2000)).map { it.second })
+        assertEquals(listOf("Je eerste knooppunt is 7, over 500 meter.", "Rij verder naar knooppunt 8.", "Je bent er."), ride(2000, listOf(Side.LEFT to 900), listOf("7" to 500, "08" to 2000)).map { it.second })
     }
 
     @Test fun startOpHetEersteKnooppunt() = assertEquals(listOf("Rij verder naar knooppunt 8.", "Je bent er."), ride(2000, listOf(Side.LEFT to 5, Side.LEFT to 900), listOf("7" to 0, "8" to 2000)).map { it.second })
+
+    @Test fun eersteKnooppuntKomtVoorDeRest() {
+        val r = Route((0..200).map { Point(51.0 + it * 10 / 111_195.0, 3.7) }, FloatArray(201), listOf(Turn(Side.LEFT, 300.0, 30), Turn(Side.ARRIVE, 2000.0, 200)), 0, 400, Flavour.BIKE_NODES, emptyMap(), 0, 0).let { it.with(listOf(NodeMark("05", 530.0, it.pointAt(530.0)), NodeMark("56", 1500.0, it.pointAt(1500.0)))) }
+        // Ook met een onzekere positie, en na een herberekening heet het niet opnieuw je eerste.
+        for (accuracy in listOf(5f, 90f, 200f)) assertEquals("$accuracy", "Je eerste knooppunt is 5. Over 300 meter links.", Guide(r, true).update(r.points[0], accuracy, 0f, 0).say)
+        assertEquals("Het volgende knooppunt is 5. Over 300 meter links.", Guide(r, true, resumed = true).update(r.points[0], 5f, 0f, 0).say)
+        // Vlak voor het eerste begonnen: je hoort het eerste en waar je daarna heen rijdt.
+        assertEquals("Je eerste knooppunt is 5. Rij verder naar knooppunt 56.", Guide(r, true).update(r.pointAt(500.0), 5f, 0f, 0).say)
+        // Nog niet op de route: eerst daarheen, het knooppunt hoor je zodra je er bent.
+        val g = Guide(r); assertEquals("Ga naar de route.", g.update(Point(51.0, 3.71), 5f, 2f, 0).say)
+        assertEquals("Je eerste knooppunt is 5. Over 300 meter links.", g.update(r.points[0], 5f, 2f, 60_000).say)
+    }
 
     @Test fun snelleFietsHoortHetVroegerEnDichteKnooppuntenApart() {
         val said = ride(2000, emptyList(), listOf("1" to 500, "2" to 540, "3" to 2000), speed = 10f)
@@ -87,7 +99,7 @@ class NodeTest {
 
     @Test fun middenInDeRouteBeginnen() {
         // Wie midden in de route begint, hoort de vorige knooppunten niet meer, en met straatnamen blijven ze staan.
-        assertEquals(listOf("Rij verder naar knooppunt 3.", "Je bent er."), ride(3000, listOf(Side.LEFT to 900, Side.LEFT to 1200), listOf("1" to 500, "2" to 1500, "3" to 3000), from = 700).map { it.second })
+        assertEquals(listOf("Je eerste knooppunt is 2, over 800 meter.", "Rij verder naar knooppunt 3.", "Je bent er."), ride(3000, listOf(Side.LEFT to 900, Side.LEFT to 1200), listOf("1" to 500, "2" to 1500, "3" to 3000), from = 700).map { it.second })
         val r = route(Point(51.0, 3.7), Point(51.0, 3.71), Point(51.01, 3.71)).let { it.with(listOf(NodeMark("12", 200.0, it.pointAt(200.0)))) }
         assertEquals(1, r.named(emptyMap()).nodes.size)
     }

@@ -13,7 +13,8 @@ data class Progress(val along: Double, val offset: Double, val next: Turn, val t
  * Bewust zonder Android, zodat alles te testen is.
  */
 class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daar niet, dan klopte de eerste positie niet en is een nieuwe route beter. */ private val own: Boolean = false,
-            /** Wat je hoort bij aankomst; null als er nog een stuk reis volgt. */ private val end: String? = "Je bent er.") {
+            /** Wat je hoort bij aankomst; null als er nog een stuk reis volgt. */ private val end: String? = "Je bent er.",
+            /** Een herberekende route: je eerste knooppunten had je al. */ private val resumed: Boolean = false) {
     /** [say] is wat nu uitgesproken moet worden; [lost] vraagt om een nieuwe route. Bij [doubt] lijk je van de route te gaan, maar is het nog niet zeker: tijd om alvast te rekenen. */
     class Step(val progress: Progress, val say: String?, val lost: Boolean, val doubt: Boolean = false)
 
@@ -30,7 +31,24 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
     /** Waar je begint, zolang er nog geen enkele positie is. */
     fun start(): Progress = progress(0.0, true)
 
+    /** Verwerkt een positie. Op een knooppuntenroute hoor je eerst naar welk knooppunt je rijdt, en dan pas de rest. */
     fun update(at: Point, accuracy: Float, speed: Float, time: Long, heading: Float? = null): Step {
+        val first = route.nodes.firstOrNull { it.at > along }
+        val told = introduced
+        if (!told && first != null && silent(progress(0.0, true).next)) spoken += "eerste"
+        val s = follow(at, accuracy, speed, time, heading)
+        if (told || !s.progress.onRoute || s.progress.arrived) { if (!told) spoken -= "eerste"; return s }
+        introduced = true
+        val node = route.nodes.firstOrNull { it.at > along } ?: return s
+        // Sta je al op het eerste, dan noemt de stem meteen het volgende.
+        if (s.say?.startsWith("Rij verder naar knooppunt ${aloud(node)}.") == true) return s
+        // Komt er geen afslag meer voor, dan is dit ook de eerste aanwijzing: zeg er dan bij hoe ver.
+        val far = if (s.say == null && node.at - along > 100) ", over ${metres(node.at - along)}" else ""
+        return Step(s.progress, listOfNotNull((if (resumed) "Het volgende knooppunt is " else "Je eerste knooppunt is ") + aloud(node) + far + ".", s.say).joinToString(" "), s.lost, s.doubt)
+    }
+    private var introduced = false
+
+    private fun follow(at: Point, accuracy: Float, speed: Float, time: Long, heading: Float?): Step {
         val (m, offset) = locate(at)
         if (accuracy > ROUGH) { vague = true; return rough(m, offset, accuracy, speed) }
         vague = false
@@ -91,8 +109,8 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
     private fun turned(heading: Float, at: Double) = listOf(-30.0, 0.0, 30.0).all { abs(angle(heading, (at + it).coerceIn(0.0, route.length))) > 50 }
 
     /** Dezelfde begeleiding voor dezelfde weg, die intussen straatnamen kreeg. Wat al gezegd is, blijft gezegd. */
-    fun named(r: Route): Guide = Guide(r, own, end).also { g ->
-        g.along = along; g.joined = joined; g.strays = strays; g.strayedAt = strayedAt; g.arrived = arrived; g.peak = peak; g.spoken += spoken; g.guessed += guessed; g.begun = begun; g.vague = vague; g.announced = announced
+    fun named(r: Route): Guide = Guide(r, own, end, resumed).also { g ->
+        g.introduced = introduced; g.along = along; g.joined = joined; g.strays = strays; g.strayedAt = strayedAt; g.arrived = arrived; g.peak = peak; g.spoken += spoken; g.guessed += guessed; g.begun = begun; g.vague = vague; g.announced = announced
     }
 
     /** Het laatste knooppunt waar je op [ahead] meter of minder van bent. Liggen er twee dicht bij elkaar, dan tellen ze toch elk apart. */
