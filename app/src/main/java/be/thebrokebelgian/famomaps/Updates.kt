@@ -221,9 +221,11 @@ fun UpdateCard(ui: Ui) {
 @Composable
 private fun ColumnScope.UpdateBody(u: Updates, s: Updates.State, notes: Boolean) {
     when (s) {
-        is Updates.State.Found -> { Detail("Versie ${s.release.name}${if (s.release.test) " (testversie)" else ""} is er, ${size(s.release.bytes)}."); if (notes) Text(s.release.notes.take(1500), style = MaterialTheme.typography.bodyMedium); FormButton("Bijwerken", Modifier.fillMaxWidth(), primary = true) { u.take(s.release) } }
+        is Updates.State.Found -> { Detail("Versie ${s.release.name}${if (s.release.test) " (testversie)" else ""} is er, ${size(s.release.bytes)}."); if (notes) Text(s.release.notes.take(1500), style = MaterialTheme.typography.bodyMedium) else FormButton("Bijwerken", Modifier.fillMaxWidth(), primary = true) { u.take(s.release) } }
         is Updates.State.Loading -> { Detail("Versie ${s.release.name} downloaden, ${(s.share * 100).toInt()} % van ${size(s.release.bytes)}"); ProgressBar(s.share); FormButton("Stoppen", Modifier.fillMaxWidth()) { u.stop() } }
-        is Updates.State.Installing -> Detail("Android vraagt zo of je versie ${s.release.name} wil installeren. De app sluit daarna even; open ze gewoon opnieuw.")
+        is Updates.State.Installing -> { Detail("Android vraagt zo of je versie ${s.release.name} wil installeren. De app sluit daarna even; open ze gewoon opnieuw.")
+            // Veeg je die vraag weg, dan hoort de app daar niets van.
+            FormButton("Vraag opnieuw tonen", Modifier.fillMaxWidth()) { u.take(s.release) } }
         is Updates.State.Blocked -> { Detail("Android moet eerst toelaten dat Famo Maps updates installeert. Zet de schakelaar aan en kom terug, dan gaat het vanzelf verder."); FormButton("Toelaten", Modifier.fillMaxWidth(), primary = true) { u.allow() } }
         is Updates.State.Failed -> { Text(s.text, color = late); FormButton("Opnieuw", Modifier.fillMaxWidth(), primary = true) { s.release?.let(u::take) ?: u.look() } }
         else -> Unit
@@ -234,5 +236,7 @@ private fun ColumnScope.UpdateBody(u: Updates, s: Updates.State, notes: Boolean)
 @Composable
 fun UpdateModal(ui: Ui, r: Release, onClose: () -> Unit) {
     val u = ui.updates
-    LiquidModal("Nieuwe versie", { u.later(r); onClose() }, dismiss = if (u.state is Updates.State.Found) "Later" else "Sluiten") { UpdateBody(u, u.state, true) }
+    // De knop staat vast onderaan: achter een lange lijst met nieuwigheden vindt niemand hem.
+    val found = (u.state as? Updates.State.Found)?.release
+    LiquidModal("Nieuwe versie", { u.later(r); onClose() }, if (found != null) "Bijwerken" else null, { found?.let(u::take) }, dismiss = if (found != null) "Later" else "Sluiten") { UpdateBody(u, u.state, true) }
 }
