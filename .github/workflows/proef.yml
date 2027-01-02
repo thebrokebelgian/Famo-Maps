@@ -27,8 +27,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.0'
-      - run: |
-          sudo apt-get update -q && sudo apt-get install -yq osmium-tool python3-pyosmium | tail -1
-          tools/wegen.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: app/src/main/assets/wegen.bin
+          key: wegen-geen
+          restore-keys: wegen-
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            app/src/main/assets/uitstap.json
+            app/src/main/assets/lez.json
+            app/src/main/assets/rails.bin
+          key: uitstap-geen
+          restore-keys: uitstap-
+      - run: ls -l app/src/main/assets; test -s app/src/main/assets/wegen.bin; test -s app/src/main/assets/rails.bin
       - run: for n in 1 2 3; do gradle -Pemulator :app:assembleDebug --no-daemon -q && exit 0; sleep 45; done; exit 1
       - run: timeout 780 bash tools/proef.sh
