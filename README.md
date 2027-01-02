@@ -16,7 +16,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Zaken en plekken** uit OpenStreetMap: eten en drinken, winkels, bedrijven en vrije tijd. Tik op een zaak voor openingsuren, adres, telefoon en website (via Nominatim). Zijn er geen uren bekend, dan zoekt een knop ze in je browser op met Qwant.
 - **Navigatie** die meteen start, ook als gps nog zoekt, met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
 - **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. De app begeleidt je door de hele reis: naar de halte, instappen, uitstappen en overstappen, met stem, en ook op de klok als er geen gps is. Heeft internet nodig.
-- **Android Auto**: navigeren met de auto op het scherm van je wagen, met je bewaarde plekken, zoeken, inspreken en live verkeer. Fietsen, wandelen en openbaar vervoer blijven op de telefoon. Zie hieronder.
+- **Android Auto**: navigeren met de auto op het scherm van je wagen, met je bewaarde plekken, zoeken, inspreken en live verkeer. Fietsen, wandelen en openbaar vervoer blijven op de telefoon. Werkt in een echte auto pas via Google Play, zie hieronder.
 - **DeWaterbus en het Sint-Annaveer** in Antwerpen: aanlegplaatsen op de kaart en in het zoeken, vertrektijden, alle haltes per afvaart, en in de reisplanner (één boot, zonder overstap op tram of bus). De dienstregeling zit in de app en is niet live.
 - **Rijdende treinen** op de kaart, als onderdeel van de OV-laag, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
 - **Updates** vanuit de app: ze kijkt op GitHub of er een nieuwe uitgave is, controleert de download en laat Android ze installeren. Testversies kan je er bij Instellingen bij nemen.
@@ -52,7 +52,7 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
 
 ## Android Auto
-Android Auto toont standaard enkel apps uit Google Play. Voor een app die je zelf installeerde: open de instellingen van Android Auto op je telefoon, tik onderaan enkele keren op de versie tot de ontwikkelaarsinstellingen verschijnen, en zet daar **Onbekende bronnen** aan. Daarna staat Famo Maps tussen de apps in de auto.
+De schermen voor Android Auto zitten in de app, maar in een echte auto toont Android Auto navigatie-apps enkel als ze uit een vertrouwde bron zoals Google Play komen. De ontwikkelaarsinstelling "Onbekende bronnen" geldt [volgens Google](https://developer.android.com/training/cars/testing) niet voor apps met de Android for Cars App Library, en dat is deze app. Met een APK van GitHub verschijnt Famo Maps dus normaal niet in de auto; daarvoor is een testkanaal van Google Play nodig.
 
 ## Bronnen
 OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, Belgian Mobility, OpenOV, SNCF en ilévia (via transport.data.gouv.fr, ODbL), BRouter.
