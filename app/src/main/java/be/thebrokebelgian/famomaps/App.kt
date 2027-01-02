@@ -189,8 +189,10 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
     val context = LocalContext.current
     val overlay = LocalOverlay.current
     val control = ui.control
+    /** Wat je vroeg voor Android om toestemming vroeg. */
+    var wish by remember { mutableStateOf<() -> Unit>({}) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
-        if (given.values.any { it }) control.follow(Follow.NORTH) else ui.say("Zonder toestemming voor je locatie kan de kaart je niet volgen.")
+        if (given.values.any { it }) wish() else ui.say("Zonder toestemming voor je locatie kan de kaart je niet volgen.")
     }
     fun allowed() = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -203,11 +205,10 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
             SideButton(Glyph.LAYERS, "Kaartlagen", false) { overlay.show { LayersSheet(ui, overlay::close) } }
             SideButton(Glyph.CUBE, if (ui.depth) "3D-kaart uitzetten" else "3D-kaart aanzetten", ui.depth) { ui.showDepth(!ui.depth) }
             if (ui.tracker.on) SideButton(Glyph.TRAIN, "Trein zoeken", false) { overlay.show { TrainsModal(ui, overlay::close) } }
-            if (abs(control.bearing) > .5) SideButton(Glyph.NORTH, "Noorden boven", false, -control.bearing.toFloat(), Glyph.LETTER_N) { control.north() }
-            SideButton(Glyph.LOCATE, if (control.follow == Follow.NORTH) "Kaart meedraaien" else "Mijn locatie", control.follow != Follow.OFF) {
-                if (!allowed()) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                else control.follow(if (control.follow == Follow.NORTH) Follow.HEADING else Follow.NORTH)
-            }
+            val located = { action: () -> Unit -> if (allowed()) action() else { wish = action; permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } }
+            // Naar het noorden draaien kan ook zonder je positie te kennen.
+            TurnButton(control) { if (control.turned == Turned.NORTH) located { control.turn() } else control.turn() }
+            SideButton(Glyph.LOCATE, "Centreren op mijn locatie", control.following) { located { control.home() } }
         }
     }
     if (!searching) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 84.dp),
@@ -230,8 +231,13 @@ private fun BoxScope.MapChrome(ui: Ui, searching: Boolean, onSearching: (Boolean
 @Composable
 private fun Modifier.glassEdge(radius: androidx.compose.ui.unit.Dp) = border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .10f), RoundedCornerShape(radius))
 
+/** De pijl wijst altijd naar het noorden. Een tik wisselt tussen noorden boven en je rij- of wandelrichting boven. */
 @Composable
-private fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, tip: Glyph? = null, onClick: () -> Unit) {
+fun TurnButton(control: MapControl, onClick: () -> Unit = { control.turn() }) =
+    SideButton(Glyph.NORTH, if (control.turned == Turned.NORTH) "Rijrichting boven" else "Noorden boven", control.turned == Turned.COURSE, -control.bearing.toFloat(), Glyph.LETTER_N, onClick)
+
+@Composable
+fun SideButton(glyph: Glyph, label: String, on: Boolean, angle: Float = 0f, tip: Glyph? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.size(46.dp, 48.dp).clip(CircleShape).background(if (on) scheme.primary.copy(alpha = .20f) else Color.Transparent)
         .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
