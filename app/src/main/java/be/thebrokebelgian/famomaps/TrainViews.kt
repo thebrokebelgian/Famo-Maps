@@ -91,6 +91,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
             Detail(if (t.live) "In Antwerpen en Gent komen spoor en vertraging van iRail. Voor Frankrijk en Duitsland rekenen we de laatst gekende vertraging door." else "Er is nu geen live vertraging bekend voor deze trein.")
             FormButton("Nakijken op govolta.nl", Modifier.fillMaxWidth()) { links.openUri(GoVolta.PAGE) }
         } else Detail("De plaats op de kaart is berekend uit de tijden en de vertraging, niet gemeten. " + if (t.live && t.stops.any { it.station != null }) "Vertraging en spoor komen live van de NMBS, via iRail." else if (t.live && Source.of(t.id, true) != null) "Vertraging komt live van de vervoerder zelf." else "Gegevens via Transitous.")
+        if (!t.live && t.company != "GoVolta") TimetableLinks(listOfNotNull(t.company))
     }
 }
 
@@ -138,6 +139,7 @@ fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Tra
                 StopList(ui, train, train.spot(Instant.now()), Color(0xFF000000 or d.color.toLong()), d.ride, here)
                 if (train.id.startsWith("boot")) Detail(Boats.note(d.line, java.time.LocalDate.now()))
                 if (d.ride == Ride.TRAIN && train.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap.")
+                if (!train.live && !d.live) TimetableLinks(listOfNotNull(train.company ?: d.company))
             }
             problem != null -> Text(problem!!, color = late)
             else -> Busy("Haltes ophalen")

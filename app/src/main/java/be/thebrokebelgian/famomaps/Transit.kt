@@ -66,7 +66,8 @@ class Journey(val id: String, val start: Instant, val end: Instant, val transfer
 /** Eén bladzijde met reizen; met de cursors vraag je vroegere of latere. */
 class Journeys(val list: List<Journey>, val earlier: String?, val later: String?)
 
-data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null) {
+data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null,
+                     val company: String? = null) {
     val title: String get() = if (ride == Ride.TRAIN) Transit.trainName(line, number) else line
 }
 
@@ -138,7 +139,7 @@ class Transit {
             val shape = o.optJSONObject("legGeometry")
             val path = shape?.let { decode(it.getString("points"), it.optInt("precision", 6)) }.orEmpty()
             val from = halt(o.getJSONObject("from"), true); val to = halt(o.getJSONObject("to"), false)
-            return Leg(ride, line(o, ride), o.text("headsign")?.let(Latin::of), o.text("agencyName"), color(o, ride),
+            return Leg(ride, line(o, ride), o.text("headsign")?.let(Latin::of), company(o), color(o, ride),
                 from.copy(time = from.time ?: Instant.parse(o.getString("startTime"))), to.copy(time = to.time ?: Instant.parse(o.getString("endTime"))),
                 o.optJSONArray("intermediateStops").objects().map { halt(it, true) }, path.ifEmpty { listOf(from.at, to.at) }.let { if (ride == Ride.TRAIN) Rails.fix(it) else it }, o.optBoolean("realTime"), o.optBoolean("cancelled"), o.optDouble("distance", 0.0),
                 o.optJSONArray("alerts").objects().mapNotNull { it.text("headerText") }.distinct(), o.text("tripId"), number(o))
@@ -160,6 +161,8 @@ class Transit {
         fun stopNumber(stopId: String?): String? = stopId?.replace(Regex("^[a-z]{2}-[^_]+_"), "")
         /** Stationsnummer als de halte uit de gegevens van de NMBS komt. */
         fun nmbs(stopId: String?): String? = stopId?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("8\\d{6}").find(it)?.value }
+        /** De vervoerder; zijn website onthouden we voor wie de uren wil nakijken. */
+        fun company(o: JSONObject): String? = o.text("agencyName")?.also { Sites.remember(it, o.text("agencyUrl")) }
         private fun number(o: JSONObject) = trainNumber(o.text("displayName"), o.text("tripShortName"))
         /** Lijnnamen zoals "S 5" en "RE 7": dat cijfer is geen treinnummer. */
         private val LINES = setOf("S", "R", "RE", "RB", "RS", "IRE")
@@ -191,7 +194,7 @@ class Transit {
         /** Met [merge] staat een trein die uit twee bronnen komt er maar één keer in. */
         fun departures(json: String, merge: Boolean = true): List<Departure> = JSONObject(json).optJSONArray("stopTimes").objects().filter { it.optString("pickupDropoffType") != "NOT_ALLOWED" }.map { o ->
             val ride = Ride.of(o.getString("mode"))
-            Departure(ride, line(o, ride), o.text("headsign")?.let(Latin::of) ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"))
+            Departure(ride, line(o, ride), o.text("headsign")?.let(Latin::of) ?: "", color(o, ride), halt(o.getJSONObject("place"), true), o.optBoolean("realTime"), o.optBoolean("cancelled") || o.optBoolean("tripCancelled"), number(o), o.text("tripId"), company(o))
         }.filter { it.halt.time != null }.sortedBy { it.halt.time }.let { if (merge) unique(it) else it }
 
         /**
