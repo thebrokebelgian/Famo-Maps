@@ -15,7 +15,7 @@ import org.json.JSONObject
 
 /** Nederlandse namen voor de soorten uit OpenStreetMap. */
 object Kinds {
-    /** Zaken waar mensen reviews over schrijven. */
+    /** Zaken: plekken met openingsuren en klanten. */
     private val firms = mapOf(
         "restaurant" to "Restaurant", "fast_food" to "Snackbar", "cafe" to "Café", "bar" to "Bar", "pub" to "Café", "beer" to "Café", "nightclub" to "Nachtclub", "ice_cream" to "IJssalon",
         "supermarket" to "Supermarkt", "grocery" to "Voedingswinkel", "convenience" to "Buurtwinkel", "bakery" to "Bakkerij", "butcher" to "Slagerij", "greengrocer" to "Groentewinkel", "deli" to "Delicatessenzaak",
@@ -114,18 +114,7 @@ class Store(context: Context) {
     var speak: Boolean
         get() = prefs.getBoolean("spreken", true)
         set(v) = prefs.edit().putBoolean("spreken", v).apply()
-    var googleTab: GoogleTab
-        get() = read("zaaktab", GoogleTab.HOURS)
-        set(v) = prefs.edit().putString("zaaktab", v.name).apply()
-    /** Staat op waar zolang het venster van Google open is. Is dat bij de start nog zo, dan stopte de app erdoor. Meteen weggeschreven, niet later. */
-    var googleOpen: Boolean
-        get() = prefs.getBoolean("google-open", false)
-        @android.annotation.SuppressLint("ApplySharedPref")
-        set(v) { prefs.edit().putBoolean("google-open", v).commit() }
-    /** Google ziet welke zaak je opent; wie dat niet wil, zet dit uit. */
-    var reviews: Boolean
-        get() = prefs.getBoolean("reviews", true)
-        set(v) = prefs.edit().putBoolean("reviews", v).apply()
+    fun forgetGoogle() = prefs.edit().remove("zaaktab").remove("google-open").remove("reviews").apply()
     var travel: Travel
         get() = read("vervoer", Travel.BIKE)
         set(v) = prefs.edit().putString("vervoer", v.name).apply()
@@ -141,10 +130,12 @@ class Store(context: Context) {
             .let { if (!prefs.getBoolean("velo", false)) it else Pick(true, it.shown + Cycle.VELO) }
         set(v) = prefs.edit().putBoolean("fietslaag", v.on).putString("fietsdelen", text(v.parts)).remove("velo").apply()
     var ov: Pick<Ov>
-        get() = Pick(prefs.getBoolean("ovlaag", false), parts<Ov>("ovdelen") ?: Ov.LINES.toSet()).let { ov ->
+        get() = Pick(prefs.getBoolean("ovlaag", false), (parts<Ov>("ovdelen") ?: Ov.LINES.toSet())
+            // Tot versie 1.0 stonden de rijdende treinen apart.
+            .let { if ("LIVE" in prefs.getString("ovdelen", "")!!.split(",")) it + Ov.TRAIN else it }).let { ov ->
             // Tot versie 0.9 hoorden de rijdende treinen bij een eigen spoorlaag.
             val trains = if (prefs.contains("spoorlaag")) prefs.getBoolean("spoorlaag", false) && "TRAINS" in prefs.getString("spoordelen", "")!! else prefs.getBoolean("treinen", false)
-            (if (trains) Pick(true, ov.shown + Ov.LIVE) else ov)
+            (if (trains) Pick(true, ov.shown + Ov.TRAIN) else ov)
                 // De boten kwamen er in versie 0.15 bij; wie de laag al gebruikte, ziet ze meteen.
                 .let { if (prefs.getBoolean("veren", false)) it else Pick(it.on, it.parts.ifEmpty { Ov.LINES.toSet() } + Ov.BOAT) }
         }

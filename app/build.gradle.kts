@@ -13,8 +13,8 @@ android {
         applicationId = "be.thebrokebelgian.famomaps"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.0.1"
+        versionCode = 35
+        versionName = "1.1"
         // De x86-varianten zijn enkel nuttig voor een emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emulator")) listOf("x86_64") else emptyList() }
     }
@@ -49,7 +49,8 @@ dependencies {
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("io.github.kyant0:shapes:1.2.0")
     implementation("org.maplibre.gl:android-sdk:13.9.0")
-    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.car.app:app:1.7.0")
+    implementation("androidx.car.app:app-projected:1.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(project(":brouter"))
     testImplementation("junit:junit:4.13.2")

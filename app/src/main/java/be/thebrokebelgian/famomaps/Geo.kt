@@ -11,6 +11,11 @@ data class TileId(val z: Int, val x: Int, val y: Int)
 
 /** Rekenwerk voor webmercator-tegels. */
 object Geo {
+    /** Het punt [metres] verder in de richting [bearing]. */
+    fun ahead(p: Point, bearing: Double, metres: Double): Point {
+        val r = Math.toRadians(bearing)
+        return Point(p.lat + metres * Math.cos(r) / 111_195.0, p.lon + metres * Math.sin(r) / (111_195.0 * Math.cos(Math.toRadians(p.lat))))
+    }
     const val MERCATOR = 20037508.342789244
 
     fun tileX(lon: Double, z: Int) = (lon + 180) / 360 * (1 shl z)

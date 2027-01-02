@@ -1,5 +1,9 @@
 package be.thebrokebelgian.famomaps
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -88,3 +92,9 @@ class PlaceInfos {
         }
     }
 }
+
+/** Zoekt de openingsuren van een zaak in Qwant. De straat erbij helpt om de juiste vestiging van een keten te vinden. */
+fun hoursSearch(p: Place, area: String?): String = "https://www.qwant.com/?q=" + java.net.URLEncoder.encode(listOfNotNull(p.own ?: p.name, area, "openingsuren").joinToString(" "), "UTF-8") + "&t=web"
+
+fun openLink(context: Context, uri: String): Boolean =
+    try { context.startActivity(Intent(if (uri.startsWith("tel:")) Intent.ACTION_DIAL else Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: ActivityNotFoundException) { false }

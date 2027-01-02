@@ -14,7 +14,9 @@ enum class Flavour(val travel: Travel, val label: String, val profile: String) {
     FOOT_PATHS(Travel.FOOT, "Wandelpaden", "hiking-mountain"),
     FOOT_SHORT(Travel.FOOT, "Kortste", "shortest"),
     /** De auto rijdt met Valhalla, niet met BRouter: het eerste is de snelste, de andere zijn keuzes die weinig trager zijn. */
-    CAR_BEST(Travel.CAR, "Snelste", ""), CAR_SECOND(Travel.CAR, "Andere weg", ""), CAR_THIRD(Travel.CAR, "Nog een andere weg", "");
+    CAR_BEST(Travel.CAR, "Snelste", ""), CAR_SECOND(Travel.CAR, "Andere weg", ""), CAR_THIRD(Travel.CAR, "Nog een andere weg", ""),
+    /** Een rit met het openbaar vervoer, tijdens de begeleiding. */
+    RIDE(Travel.TRANSIT, "Rit", "");
     companion object { fun of(t: Travel) = entries.filter { it.travel == t } }
 }
 

@@ -12,9 +12,10 @@ data class Progress(val along: Double, val offset: Double, val next: Turn, val t
  * Volgt een route: plaatst elke gps-positie op de lijn, bepaalt de volgende afslag en beslist wat er gezegd wordt.
  * Bewust zonder Android, zodat alles te testen is.
  */
-class Guide(val route: Route) {
-    /** [say] is wat nu uitgesproken moet worden; [lost] vraagt om een nieuwe route. */
-    class Step(val progress: Progress, val say: String?, val lost: Boolean)
+class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daar niet, dan klopte de eerste positie niet en is een nieuwe route beter. */ private val own: Boolean = false,
+            /** Wat je hoort bij aankomst; null als er nog een stuk reis volgt. */ private val end: String? = "Je bent er.") {
+    /** [say] is wat nu uitgesproken moet worden; [lost] vraagt om een nieuwe route. Bij [doubt] lijk je van de route te gaan, maar is het nog niet zeker: tijd om alvast te rekenen. */
+    class Step(val progress: Progress, val say: String?, val lost: Boolean, val doubt: Boolean = false)
 
     private val car = route.flavour.travel == Travel.CAR
     private var along = 0.0
@@ -23,23 +24,56 @@ class Guide(val route: Route) {
     private var strayedAt = 0L
     private var arrived = false
     private val spoken = HashSet<String>()
+    /** Het verste punt dat je al bereikte. */
+    private var peak = 0.0
 
-    fun update(at: Point, accuracy: Float, speed: Float, time: Long): Step {
+    /** Waar je begint, zolang er nog geen enkele positie is. */
+    fun start(): Progress = progress(0.0, true)
+
+    fun update(at: Point, accuracy: Float, speed: Float, time: Long, heading: Float? = null): Step {
         val (m, offset) = locate(at)
-        val margin = max(35.0, accuracy * 1.5).coerceAtMost(80.0)
+        if (accuracy > ROUGH) return rough(m, offset, accuracy, speed)
+        val margin = max(30.0, accuracy * 1.5).coerceAtMost(75.0)
         val near = offset <= margin
-        if (near) { along = m; joined = true; strays = 0 } else if (joined) { if (strays++ == 0) strayedAt = time }
-        // Drie metingen én vier seconden naast de route: één gps-sprong mag geen nieuwe route uitlokken.
-        val lost = joined && !arrived && strays >= 3 && time - strayedAt >= 4000
+        // Wie een zijstraat inrijdt, is al van de route voor de afstand groot wordt. Je rijrichting verraadt dat vroeger.
+        val away = near && joined && heading != null && speed > (if (car) 4f else 2.5f) && accuracy <= 25 && offset > max(14.0, accuracy.toDouble()) && turned(heading, m)
+        if (near && !away) peak = max(peak, m)
+        val back = near && !away && joined && heading != null && route.flavour.travel != Travel.FOOT && speed > 2.5f && m < peak - 45 && abs(angle(heading, m)) > 135
+        if (near && !away && !back) { along = m; joined = true; strays = 0 }
+        else if (joined || own && offset > max(margin, 50.0)) { if (near) along = m; if (strays++ == 0) strayedAt = time }
+        // Een gps-sprong mag geen nieuwe route uitlokken, maar lang wachten is even erg. Rijd je ook een andere richting uit, dan volstaan twee metingen.
+        val off = time - strayedAt
+        val sure = back || heading != null && speed > 2.5f && offset > max(14.0, accuracy.toDouble()) && turned(heading, m)
+        val lost = !arrived && (strays >= 3 && off >= 2000 || strays >= 2 && off >= 900 && sure)
+        val doubt = !arrived && strays >= 1
         val p = progress(offset, near)
         val node = if (near && !arrived && !p.arrived) node(speed) else null
         val say = when {
             arrived -> null
-            p.arrived -> { arrived = true; "Je bent er." }
+            p.arrived -> { arrived = true; end }
             !near -> if (!joined && spoken.add("start")) "Ga naar de route." else null
             else -> speech(p, speed)
         }
-        return Step(p, listOfNotNull(node, say).joinToString(" ").ifEmpty { null }, lost)
+        return Step(p, listOfNotNull(node, say).joinToString(" ").ifEmpty { null }, lost, doubt)
+    }
+
+    /**
+     * Een grove positie, van wifi of zendmasten. Goed genoeg om al te vertrekken, niet om te zeggen dat je fout zit of er al bent.
+     * Waar je volgens de route al was, blijft gelden zolang dat binnen de onzekerheid valt.
+     */
+    private fun rough(m: Double, offset: Double, accuracy: Float, speed: Float): Step {
+        val near = offset <= max(80.0, accuracy * 1.3).coerceAtMost(1500.0)
+        if (near && abs(m - along) > accuracy) along = m
+        val p = progress(offset, near).copy(arrived = false)
+        return Step(p, if (near && !arrived && !silent(p.next)) first(p) else null, false)
+    }
+    private fun angle(heading: Float, at: Double) = (heading - route.bearingAt(at) + 540).mod(360.0) - 180
+    /** Rijd je een andere kant op dan de route hier, vlak ervoor en vlak erna? */
+    private fun turned(heading: Float, at: Double) = listOf(-30.0, 0.0, 30.0).all { abs(angle(heading, (at + it).coerceIn(0.0, route.length))) > 50 }
+
+    /** Dezelfde begeleiding voor dezelfde weg, die intussen straatnamen kreeg. Wat al gezegd is, blijft gezegd. */
+    fun named(r: Route): Guide = Guide(r, own, end).also { g ->
+        g.along = along; g.joined = joined; g.strays = strays; g.strayedAt = strayedAt; g.arrived = arrived; g.peak = peak; g.spoken += spoken; g.announced = announced
     }
 
     /** Het laatste knooppunt waar je op [ahead] meter of minder van bent. Liggen er twee dicht bij elkaar, dan tellen ze toch elk apart. */
@@ -69,9 +103,6 @@ class Guide(val route: Route) {
         if (t.side == Side.ARRIVE && route.length - route.nodes.last().at < END) return true
         return t.at > first.at - CROSSING && (announced < route.nodes.lastIndex || t.at < route.nodes.last().at - CROSSING)
     }
-
-    /** Neemt een positie over zonder iets te zeggen: voor dezelfde route die intussen straatnamen kreeg. */
-    fun quiet(at: Point) { along = locate(at).first; joined = true; spoken += "na ${progress(0.0, true).next.index}"; announced = reached(NODE) }
 
     private fun progress(offset: Double, near: Boolean): Progress {
         val i = route.turns.indexOfFirst { it.at > along + PASSED || it.side == Side.ARRIVE }
@@ -159,6 +190,8 @@ class Guide(val route: Route) {
         private const val PASSED = 4.0
         private const val ARRIVAL = 20.0
         private const val JUMP = .03
+        /** Onnauwkeuriger dan dit, in meter, zegt een meting niet aan welke kant van het kruispunt je staat. */
+        const val ROUGH = 60f
         /** Zo ver voor een knooppunt hoor je het volgende, of tien seconden als je snel rijdt. */
         private const val NODE = 50.0
         /** Een afslag die zo dicht bij een knooppunt ligt, is de afslag op het knooppunt zelf. */

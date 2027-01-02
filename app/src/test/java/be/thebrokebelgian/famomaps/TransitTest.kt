@@ -120,4 +120,12 @@ class TransitTest {
         assertNull("twee bronnen spreken elkaar tegen", Transit.trackOf(listOf(d("ES 400", "400", "1"), d("INT 400", "400", "3")), "400", at))
         assertNull("ander uur", Transit.trackOf(listOf(d("IC 400", "400", "3", at.plusSeconds(3600))), "400", at))
     }
+
+    @Test fun treinnummerIsNietDeNaamVanDeVerbinding() {
+        assertEquals("18650", Transit.trainNumber("S32", "18650")); assertEquals("30256", Transit.trainNumber("S2", "030256")); assertEquals("1903", Transit.trainNumber("IC 1903"))
+        assertEquals("26842", Transit.trainNumber("RE1 (26842)")); assertEquals("67", Transit.trainNumber("OUIGO_TC 67")); assertEquals("80", Transit.trainNumber("GV 80"))
+        listOf("S32", "RB61", "S 5", "TER", "IC15", "FLX30").forEach { assertNull(it, Transit.trainNumber(it)) }
+        assertEquals("S32 18650", Transit.trainName("S32", "18650")); assertEquals("IC 1903", Transit.trainName("IC 1903", "1903")); assertEquals("RE1 26842", Transit.trainName("RE1 (26842)", "26842")); assertEquals("S32", Transit.trainName("S32", null))
+        assertEquals(mapOf("a" to "4567"), TrainFeed.numbers("""{"stopTimes":[{"tripId":"a","displayName":"S61","tripShortName":"4567"},{"tripId":"b","displayName":"S9"}]}"""))
+    }
 }

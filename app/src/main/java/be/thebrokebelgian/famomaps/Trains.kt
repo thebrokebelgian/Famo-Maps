@@ -47,12 +47,14 @@ data class Spot(val at: Point, val bearing: Double, val moving: Boolean, val nex
  */
 class Train(val id: String, val line: String, val kind: TrainKind, val towards: String?, val company: String?, val stops: List<Stop>, val path: List<Point>,
             val live: Boolean, val cancelled: Boolean = false, /** Uit een vast ingebouwde dienstregeling. */ val fixed: Boolean = false,
-            val number: String? = Regex("\\d+").findAll(line).lastOrNull()?.value) {
+            val number: String? = Transit.trainNumber(line)) {
+    /** Naam van de verbinding met het treinnummer erbij. */
+    val title: String get() = Transit.trainName(line, number)
     private val along = DoubleArray(path.size).also { a -> for (i in 1 until path.size) a[i] = a[i - 1] + Geo.metres(path[i - 1], path[i]) }
     private val marks = marks()
     val start: Instant get() = stops.first().departure ?: stops.first().arrival!!
     val end: Instant get() = stops.last().arrival ?: stops.last().departure!!
-    fun copy(stops: List<Stop> = this.stops, live: Boolean = this.live, cancelled: Boolean = this.cancelled) = Train(id, line, kind, towards, company, stops, path, live, cancelled, fixed, number)
+    fun copy(stops: List<Stop> = this.stops, live: Boolean = this.live, cancelled: Boolean = this.cancelled, number: String? = this.number) = Train(id, line, kind, towards, company, stops, path, live, cancelled, fixed, number)
     /** Dezelfde trein, [seconds] later dan gepland. */
     fun late(seconds: Long) = copy(stops.map { it.copy(arrival = it.plannedArrival?.plusSeconds(seconds), departure = it.plannedDeparture?.plusSeconds(seconds)) }, true)
 
@@ -100,6 +102,19 @@ class Train(val id: String, val line: String, val kind: TrainKind, val towards: 
         return f to hypot(ax + f * dx, ay + f * dy)
     }
     fun mark(stop: Int): Double = marks[stop]
+    /** Plaats langs het traject en afstand ernaast, allebei in meter. Komt de lijn er twee keer langs, dan telt de plek het dichtst bij [near]. */
+    fun place(p: Point, near: Double): Pair<Double, Double> {
+        var best = near to Double.MAX_VALUE; var score = Double.MAX_VALUE
+        for (i in 0 until path.size - 1) {
+            val (f, d) = nearest(i, p)
+            val m = along[i] + f * (along[i + 1] - along[i])
+            val cost = d + kotlin.math.abs(m - near) * .02
+            if (cost < score) { score = cost; best = m to d }
+        }
+        return best
+    }
+    fun at(metres: Double): Point = pointAt(metres)
+    fun heading(metres: Double): Double = bearingAt(metres)
 
     private fun pointAt(metres: Double): Point {
         val m = metres.coerceIn(0.0, along.last())
@@ -194,13 +209,30 @@ class TrainFeed {
     suspend fun find(text: String, now: Instant): List<Train> {
         val wanted = text.filter { it.isLetterOrDigit() }.uppercase()
         if (wanted.isEmpty()) return emptyList()
-        fun fits(t: Train) = t.line.filter { it.isLetterOrDigit() }.uppercase().let { it == wanted || it.contains(wanted) }
-        val near = around(BENELUX, false, 3, now).filter(::fits)
+        fun fits(t: Train) = wanted in t.title.filter { it.isLetterOrDigit() }.uppercase()
+        val all = around(BENELUX, false, 3, now)
+        var near = all.filter(::fits)
+        // Het lijstje van rijdende treinen noemt van S-treinen en van de meeste Nederlandse treinen enkel de verbinding. Hun nummer moeten we apart vragen.
+        if (near.isEmpty() && wanted.count(Char::isDigit) >= 3) {
+            val missing = all.filter { it.number == null }
+            val known = listOf(Point(50.85, 4.4) to 110_000.0, Point(52.2, 5.3) to 130_000.0).flatMap { (p, r) -> try { numbers(p, r, missing.map { it.kind }.toSet(), false, now, 1500).entries } catch (_: IOException) { emptySet() } }.associate { it.key to it.value }
+            near = missing.mapNotNull { t -> known[t.id]?.let { t.copy(number = it) } }.filter(::fits)
+        }
         // Pas verder zoeken, in heel Frankrijk en Duitsland, als het dichtbij niets oplevert.
         val more = if (near.isEmpty()) around(COUNTRIES, false, 2, now, 60).filter(::fits) else around(EUROPE, true, 3, now).filter { t -> fits(t) && near.none { it.id == t.id } }
         return withContext(Dispatchers.Default) { (near + more).mapNotNull { t -> t.spot(now)?.let { t to it } }.let(Train::unique).map { it.first }.sortedBy { it.line.length } }
     }
     suspend fun sleepers(now: Instant): List<Train> = around(EUROPE, true, 3, now).filter { it.kind == TrainKind.NIGHT && it.line.startsWith("ES ") }
+
+    /** Treinnummers per rit, van treinen die de volgende uren in deze omgeving stoppen. Met [ending] ook wie hier zijn eindpunt heeft. */
+    suspend fun numbers(at: Point, radius: Double, kinds: Set<TrainKind>, ending: Boolean, now: Instant, count: Int): Map<String, String> {
+        val modes = kinds.flatMap { k -> when (k) { TrainKind.LOCAL -> listOf("SUBURBAN"); TrainKind.REGIONAL -> listOf("REGIONAL_RAIL", "REGIONAL_FAST_RAIL"); TrainKind.FAST -> listOf("HIGHSPEED_RAIL", "LONG_DISTANCE"); TrainKind.NIGHT -> listOf("NIGHT_RAIL") } }
+        if (modes.isEmpty()) return emptyMap()
+        val url = "$ROOT/stoptimes".toHttpUrl().newBuilder().addQueryParameter("center", "%.3f,%.3f".format(Locale.ROOT, at.lat, at.lon)).addQueryParameter("radius", "${radius.toInt()}").addQueryParameter("n", "$count")
+            .addQueryParameter("time", now.truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("mode", modes.joinToString(",")).addQueryParameter("language", "nl")
+            .apply { if (ending) { addQueryParameter("arriveBy", "true"); addQueryParameter("direction", "LATER") } }.build()
+        return get(url).let { json -> withContext(Dispatchers.Default) { numbers(json) } }
+    }
 
     private suspend fun get(url: HttpUrl): String = runInterruptible(Dispatchers.IO) {
         net.newCall(Request.Builder().url(url).header("User-Agent", Search.TRANSITOUS_AGENT).build()).execute().use { r ->
@@ -224,6 +256,9 @@ class TrainFeed {
             addQueryParameter("min", pair(box.south, box.east)); addQueryParameter("max", pair(box.north, box.west))
             addQueryParameter("startTime", t.toString()); addQueryParameter("endTime", t.plusSeconds(seconds).toString()); addQueryParameter("language", "nl")
         }.build()
+
+        fun numbers(json: String): Map<String, String> = (JSONObject(json).optJSONArray("stopTimes") ?: JSONArray()).let { a -> (0 until a.length()).map(a::getJSONObject) }
+            .mapNotNull { o -> Transit.trainNumber(o.text("displayName"), o.text("tripShortName"))?.let { o.getString("tripId") to it } }.toMap()
 
         /** Elk antwoord is een stuk tussen twee haltes; stukken van dezelfde rit horen samen. */
         fun read(json: String, precision: Int): List<Train> {
@@ -260,7 +295,8 @@ class TrainFeed {
             if (timed.size < 2 || path.size < 2) throw JSONException("Rit zonder haltes")
             return Train(id, l.text("displayName") ?: l.text("routeShortName") ?: "Trein", TrainKind.of(l.getString("mode")) ?: TrainKind.REGIONAL, legs.last().text("headsign")?.let(Latin::of) ?: timed.last().name, l.text("agencyName"),
                 timed, path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"),
-                number = l.text("tripShortName")?.takeIf { n -> n.all(Char::isDigit) } ?: Regex("\\d+").findAll(l.text("displayName").orEmpty()).lastOrNull()?.value)
+                // Ook bussen en trams gaan hierlangs, en die hebben geen treinnummer.
+                number = if (TrainKind.of(l.getString("mode")) == null) null else Transit.trainNumber(l.text("displayName"), l.text("tripShortName")))
         }
 
         private fun stop(o: JSONObject, a: Instant? = o.time("arrival"), d: Instant? = o.time("departure"), pa: Instant? = o.time("scheduledArrival"), pd: Instant? = o.time("scheduledDeparture")) =

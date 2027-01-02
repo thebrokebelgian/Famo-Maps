@@ -45,7 +45,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
     /** Elke seconde, zolang de kaart zichtbaar is. */
     suspend fun tick() {
         val now = Instant.now()
-        if (on) { fetchIfNeeded(now); askBoards(now); askFiles() }
+        if (on) { fetchIfNeeded(now); askBoards(now); askFiles(); askNumbers(now) }
         if (busy) goVolta(now)
         refresh()
         val pick = chosen
@@ -55,13 +55,13 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
         drawnFor = trains; drawnPick = pick?.id
         val dots = withContext(Dispatchers.Default) {
             val moving = if (!on) emptyList() else v?.running(now).orEmpty().let { own -> trains.filter { t -> own.none { it.line == t.line } } + own }.filter { it.id != pick?.id }.mapNotNull { t -> t.spot(now)?.let { t to it } }
-            val all = if (pick == null) moving else moving.filter { (t, s) -> t.number != pick.number || t.line.startsWith("GV ") != pick.line.startsWith("GV ") || pick.spot(now)?.let { Geo.metres(it.at, s.at) > 6000 } ?: true }
-            Train.unique(all).map { (t, s) -> Dot(t.id, t.line, t.kind, s, t.stops[s.next].delay, false) }
+            val all = if (pick == null) moving else moving.filter { (t, s) -> t.number == null || t.number != pick.number || t.line.startsWith("GV ") != pick.line.startsWith("GV ") || pick.spot(now)?.let { Geo.metres(it.at, s.at) > 6000 } ?: true }
+            Train.unique(all).map { (t, s) -> Dot(t.id, t.title, t.kind, s, t.stops[s.next].delay, false) }
         }
         if (chosen !== pick) return
         val here = pick?.spot(now)
         spot = here
-        control.trains(dots + listOfNotNull(here?.let { Dot(pick.id, pick.line, pick.kind, it, pick.stops[it.next].delay, true) }))
+        control.trains(dots + listOfNotNull(here?.let { Dot(pick.id, pick.title, pick.kind, it, pick.stops[it.next].delay, true) }))
         if (here != null) control.chase(here.at)
     }
 
@@ -91,7 +91,34 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
 
     /** Laatst gekende vertraging van NMBS-treinen, in seconden. Blijft gelden tot een volgend station iets anders zegt. */
     private val late = HashMap<String, Long>()
-    private fun known(t: Train) = late[t.id]?.let(t::late) ?: news[t.id]?.let { n -> with(Direct) { n.fill(t) } } ?: t
+    private fun known(t: Train) = timed(t).let { k -> if (k.number != null) k else numbers[t.id]?.let { k.copy(number = it) } ?: k }
+    private fun timed(t: Train) = late[t.id]?.let(t::late) ?: news[t.id]?.let { n -> with(Direct) { n.fill(t) } } ?: t
+    /** Nummer per rit, voor treinen die in de lijst enkel de naam van hun verbinding dragen. */
+    private val numbers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private var numbersAt = 0L
+    private var numbering: Job? = null
+    private var ending = false
+    /** Pas als de namen op de kaart staan. Eerst uit de vertrekken in de buurt, de keer erna uit de aankomsten: zo komen ook treinen aan de beurt die bijna op hun eindpunt zijn. */
+    private fun askNumbers(now: Instant) {
+        val time = System.currentTimeMillis()
+        if (control.zoom < 9.2 || trains.isEmpty() || time - numbersAt < 20_000 || numbering?.isActive == true) return
+        val view = control.view() ?: return
+        val missing = trains.filter { t -> t.number == null && t.spot(now)?.let { it.at.lat in view.south..view.north && it.at.lon in view.west..view.east } == true }
+        if (missing.isEmpty()) return
+        numbersAt = time
+        val middle = Point((view.south + view.north) / 2, (view.west + view.east) / 2)
+        // Iets ruimer dan het beeld: de volgende halte ligt er soms net buiten.
+        val radius = (Geo.metres(middle, Point(view.north, view.east)) * 1.25 + 4000).coerceAtMost(70_000.0)
+        val arriving = ending
+        ending = !ending
+        numbering = scope.launch {
+            try {
+                if (numbers.size > 5000) numbers.clear()
+                numbers += feed.numbers(middle, radius, missing.map { it.kind }.toSet(), arriving, now, if (radius > 25_000) 800 else 400)
+                trains = trains.let { all -> withContext(Dispatchers.Default) { all.map(::known) } }
+            } catch (_: IOException) { numbersAt = time + 60_000 } catch (_: JSONException) { numbersAt = time + 60_000 }
+        }
+    }
     /** Laatste nieuws van Nederlandse en Franse vervoerders zelf, per rit. */
     private var news = emptyMap<String, TripNews>()
     private var filesAt = 0L
@@ -126,7 +153,7 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
             for (station in stations) {
                 val board = perrons.arriving(station, now)
                 trains.forEach { t -> t.stops.firstOrNull { it.station == station && it.plannedArrival != null }?.let { stop ->
-                    val seen = if (t.line.startsWith("S")) board.onLine(t.line, stop.plannedArrival!!) else t.number?.let { board.find(it, stop.plannedArrival!!) }
+                    val seen = t.number?.let { board.find(it, stop.plannedArrival!!) } ?: if (t.line.startsWith("S")) board.onLine(t.line, stop.plannedArrival!!) else null
                     if (seen != null) late[t.id] = seen.delay.toLong()
                 } }
                 trains = trains.map(::known)

@@ -141,7 +141,7 @@ class FamoTest {
         MapStyle.TAPPABLE.forEach { id -> assertTrue(id, id == "top" || id == "poi" || id == "poi-halte" || id in visible(Look(false, BaseMap.PLAIN, emptySet(), Ov.entries.toSet(), spots = Venue.entries.toSet()))) }
     }
 
-    @Test fun reviewsEnkelBijZaken() {
+    @Test fun zakenHerkennen() {
         for (soort in listOf("Restaurant", "Winkel, op 200 m", "Kapper", "Hotel", "Advocaat")) assertTrue(soort, Kinds.rated(soort))
         for (soort in listOf("Station", "Bushalte, lijn 5", "Stad", "Plek", "Adres", "", "Parking", "Velo-station, 3 fietsen, 2 vrije plaatsen")) assertFalse(soort, Kinds.rated(soort))
         assertEquals("Juwelier", Kinds.label(null, "jewelry", "shop")); assertEquals("onbekende winkel", "Winkel", Kinds.label(null, "iets_nieuws", "shop"))

@@ -73,11 +73,11 @@ class Speaker(private val context: Context, private var preferred: String?) {
         waiting?.let(::say); waiting = null
     }
 
-    fun say(text: String) {
-        if (!ready) { waiting = text; return }
+    /** De nieuwste instructie telt: een oude mag niet nog in de wachtrij zitten. Met [after] hoort ze bij de vorige en wacht ze die af. */
+    fun say(text: String, after: Boolean = false) {
+        if (!ready) { waiting = if (after && waiting != null) "$waiting $text" else text; return }
         audio.requestAudioFocus(focus)
-        // De nieuwste instructie telt; een oude mag niet nog in de wachtrij zitten.
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, text.hashCode().toString())
+        tts?.speak(text, if (after) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, null, text.hashCode().toString())
     }
     fun choose(name: String) { preferred = name; tts?.let { t -> t.voices?.firstOrNull { it.name == name }?.let { t.voice = it } } }
     fun close() { closed = true; audio.abandonAudioFocusRequest(focus); tts?.shutdown() }

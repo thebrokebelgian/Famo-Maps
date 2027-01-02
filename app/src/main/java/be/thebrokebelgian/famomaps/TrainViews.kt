@@ -61,7 +61,7 @@ fun TrainCard(ui: Ui, t: Train) {
     val spot = ui.tracker.spot
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LineBadge(Ride.TRAIN, t.line, t.kind.color)
+            LineBadge(Ride.TRAIN, t.title, t.kind.color)
             Text((t.towards ?: t.stops.last().name).let { "naar $it" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { ui.tracker.choose(null, false) }.semantics { contentDescription = "Sluiten" }, contentAlignment = Alignment.Center) { Icon(Glyph.CLOSE, 20.dp) }
         }
@@ -81,7 +81,7 @@ fun StopsModal(ui: Ui, onClose: () -> Unit) {
     if (t == null) { LaunchedEffect(Unit) { onClose() }; return }
     val spot = ui.tracker.spot
     val tint = Color(0xFF000000 or t.kind.color.toLong())
-    LiquidModal("${t.line} naar ${t.towards ?: t.stops.last().name}", onClose, dismiss = "Sluiten") {
+    LiquidModal("${t.title} naar ${t.towards ?: t.stops.last().name}", onClose, dismiss = "Sluiten") {
         Detail(doing(t, spot))
         StopList(ui, t, spot, tint)
         if (t.stops.any { it.track != null }) Detail("Links en rechts zijn gezien in de rijrichting, volgens OpenStreetMap. Zonder gekend spoor of perron staat er niets.")
@@ -130,7 +130,7 @@ fun TripModal(ui: Ui, d: Departure, here: Point, onBack: () -> Unit, onMap: (Tra
     WhileVisible(Unit) { while (true) { try { val fresh = ui.trip(d); if (t == null) t = fresh; t = if (d.ride == Ride.TRAIN) ui.tracks(fresh) else fresh; problem = null } catch (e: IOException) { if (t == null) problem = e.message }; delay(60_000) } }
     val train = t
     androidx.activity.compose.BackHandler(onBack = onBack)
-    LiquidModal("${d.line} naar ${d.towards.ifEmpty { train?.stops?.last()?.name ?: "?" }}", onBack, if (d.ride == Ride.TRAIN) "Op de kaart" else null, { train?.let(onMap) }, enabled = train != null, dismiss = "Terug") {
+    LiquidModal("${d.title} naar ${d.towards.ifEmpty { train?.stops?.last()?.name ?: "?" }}", onBack, if (d.ride == Ride.TRAIN) "Op de kaart" else null, { train?.let(onMap) }, enabled = train != null, dismiss = "Terug") {
         when {
             train != null -> {
                 if (train.cancelled || d.cancelled) Warning("Deze rit gaat niet of niet volledig door.")
@@ -201,7 +201,7 @@ private fun TrainRow(t: Train, onPick: (Train) -> Unit) {
     val now = Instant.now()
     val s = t.spot(now)
     Row(Modifier.fillMaxWidth().field().clickable(role = Role.Button) { onPick(t) }.heightIn(min = 54.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LineBadge(Ride.TRAIN, t.line, t.kind.color)
+        LineBadge(Ride.TRAIN, t.title, t.kind.color)
         Column(Modifier.weight(1f)) {
             // Uit de kaartlijst kennen we enkel het huidige stuk; de bestemming volgt zodra je de trein kiest.
             Text(if (t.towards != null) "naar ${t.towards}" else "bij ${t.stops[s?.next ?: 0].name}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

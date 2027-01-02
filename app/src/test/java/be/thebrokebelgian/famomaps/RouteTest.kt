@@ -92,7 +92,52 @@ class RouteTest {
         val ride = Ride(Guide(simple()))
         for (m in 0..200 step 5) ride.go(at(0.0, m.toDouble()))
         val lost = (1..8).map { ride.go(at(it * 15.0, 200.0)).lost }
-        assertFalse(lost.take(5).any { it }); assertTrue(lost.last())
+        // Vanaf 30 meter ernaast telt het, na twee seconden is het zeker.
+        assertFalse(lost.take(4).any { it }); assertTrue(lost[4])
+    }
+
+    @Test fun verkeerdeStraatInValtSnelOp() {
+        val g = Guide(simple(Flavour.CAR_BEST)); var time = 0L
+        fun go(p: Point, heading: Float) = g.update(p, 6f, 10f, 1000L.also { time += it }.let { time }, heading)
+        for (m in 0..300 step 10) assertFalse(go(at(0.0, m.toDouble()), 0f).doubt)
+        // Rechts afgeslagen waar de route rechtdoor gaat.
+        assertFalse(go(at(10.0, 303.0), 80f).lost)
+        go(at(20.0, 303.0), 90f).let { assertTrue("meteen beginnen rekenen", it.doubt); assertFalse(it.lost) }
+        assertTrue("binnen twee seconden zeker", go(at(30.0, 303.0), 90f).lost)
+        // Een bocht die de route zelf ook neemt, is geen vergissing.
+        val h = Guide(simple(Flavour.CAR_BEST)); time = 0
+        for (m in 0..490 step 10) h.update(at(0.0, m.toDouble()), 6f, 10f, (m * 100).toLong(), 0f)
+        listOf(-8.0 to 498.0, -18.0 to 496.0, -28.0 to 502.0, -38.0 to 500.0).forEachIndexed { i, (e, n) -> assertFalse(h.update(at(e, n), 6f, 10f, 50_000L + i * 1000, 275f).doubt) }
+    }
+
+    @Test fun terugrijdenOpDeRouteIsOokFout() {
+        val g = Guide(simple(Flavour.CAR_BEST))
+        for (m in 0..300 step 10) g.update(at(0.0, m.toDouble()), 6f, 10f, m * 100L, 0f)
+        assertTrue((1..10).any { g.update(at(0.0, 300.0 - it * 10), 6f, 10f, 30_000L + it * 1000, 180f).lost })
+    }
+
+    @Test fun groveWifiPositieVolstaatOmTeBeginnen() {
+        val g = Guide(simple(), own = true)
+        assertEquals("zonder positie toont het scherm al de eerste afslag", Side.LEFT, g.start().next.side)
+        val s = g.update(at(150.0, 40.0), 180f, 0f, 1000)
+        assertTrue(s.progress.onRoute); assertEquals("binnen de onzekerheid blijf je aan de start", 0.0, s.progress.along, .01); assertFalse(s.lost || s.doubt)
+        repeat(20) { assertFalse(g.update(at(900.0, 40.0), 180f, 0f, 2000L + it * 1000).lost) }
+        // Blijkt gps je ergens anders te zetten, dan komt er wel een nieuwe route.
+        assertTrue((0..3).map { g.update(at(300.0, 40.0), 8f, 1f, 40_000L + it * 1000).lost }.last())
+    }
+
+    @Test fun besteMetingWint() {
+        val gps = Fix(2, 8f, 10_000)
+        assertFalse("wifi vlak na gps", Fix(0, 30f, 10_500).beats(gps)); assertTrue("gps zweeg te lang", Fix(0, 30f, 15_000).beats(gps))
+        assertTrue(Fix(2, 10f, 11_000).beats(gps)); assertTrue("gps na wifi", Fix(2, 20f, 10_100).beats(Fix(0, 15f, 10_000))); assertTrue("slechte gps binnenshuis", Fix(1, 20f, 10_100).beats(Fix(2, 90f, 10_000)))
+        assertTrue(Fix(0, 900f, 0).beats(null))
+    }
+
+    @Test fun straatnamenHerhalenNiets() {
+        val g = Guide(simple()); var said = 0
+        for (m in 0..480 step 5) if (g.update(at(0.0, m.toDouble()), 5f, 5f, m * 200L).say != null) said++
+        val n = g.named(simple())
+        assertEquals(2, said); assertNull(n.update(at(0.0, 481.0), 5f, 5f, 100_000).say)
     }
 
     @Test fun wieNietOpDeRouteBegintKrijgtGeenHerberekening() {

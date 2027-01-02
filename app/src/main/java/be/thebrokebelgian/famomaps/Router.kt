@@ -65,8 +65,8 @@ class Router(private val context: Context, private val tiles: Tiles) {
     fun offline(vararg p: Point): Boolean = installed().let { have -> p.all { Region.of(it) in have } }
 
     /** Berekent op het toestel als de gegevens er zijn, anders online. [heading] vermijdt meteen omkeren bij een nieuwe route onderweg. */
-    suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null): Route {
-        if (flavour.travel == Travel.CAR) return drive(from, to, heading).first()
+    suspend fun route(from: Point, to: Point, flavour: Flavour, heading: Int? = null, /** Onderweg telt elke seconde: dan maar één route vragen en niet lang aandringen. */ quick: Boolean = false): Route {
+        if (flavour.travel == Travel.CAR) return drive(from, to, heading, quick = quick).first()
         if (flavour != Flavour.BIKE_NODES) return through(from, emptyList(), to, flavour, heading)
         val net = nodes()
         val chain = withContext(Dispatchers.Default) { net.chain(from, to) } ?: throw RouteError("Tussen deze plekken ligt geen knooppuntennetwerk.")
@@ -83,11 +83,11 @@ class Router(private val context: Context, private val tiles: Tiles) {
      * Autoroutes, de snelste zonder files eerst. [avoid]: plekken waar de weg dicht is. Wat je in de app koos om te vermijden, telt altijd mee.
      * Lukt dat niet, dan komt er toch een route, met erbij waarover ze gaat.
      */
-    suspend fun drive(from: Point, to: Point, heading: Int? = null, avoid: List<Point> = emptyList()): List<Route> = wheel.withLock {
+    suspend fun drive(from: Point, to: Point, heading: Int? = null, avoid: List<Point> = emptyList(), quick: Boolean = false): List<Route> = wheel.withLock {
         if (Geo.metres(from, to) < 20) throw RouteError("Je bent er al.")
         val skip = Store(context).avoid
         val hard = (skip - Avoid.LEZ).isNotEmpty()
-        suspend fun routes(shut: List<Point>): List<Route> = (if (hard) try { ask(Drive.question(from, to, heading, shut, skip = skip, hard = true)) } catch (_: RouteError) { null } else null) ?: ask(Drive.question(from, to, heading, shut, skip = skip))
+        suspend fun routes(shut: List<Point>): List<Route> = (if (hard) try { ask(Drive.question(from, to, heading, shut, if (quick) 0 else 2, skip, true), quick) } catch (_: RouteError) { null } else null) ?: ask(Drive.question(from, to, heading, shut, if (quick) 0 else 2, skip), quick)
         val zones = zones()
         suspend fun visits(all: List<Route>) = withContext(Dispatchers.Default) { all.map { r -> zones.visits(r).also { v -> r.using(r.uses + setOfNotNull(Avoid.LEZ.takeIf { v.isNotEmpty() }), v.map { it.zone.name }.distinct()) } } }
         var all = routes(avoid.take(20))
@@ -110,10 +110,10 @@ class Router(private val context: Context, private val tiles: Tiles) {
         all.filterIndexed { i, _ -> crossing(seen[i]).isEmpty() }.ifEmpty { all }
     }
 
-    private suspend fun ask(question: String): List<Route> {
+    private suspend fun ask(question: String, hurry: Boolean = false): List<Route> {
         val request = Request.Builder().url(Drive.URL).header("User-Agent", Tiles.AGENT).post(question.toRequestBody("application/json".toMediaType())).build()
         try {
-            val json = withTimeoutOrNull(45_000) { Net.patient(listOf(1500, 4000)) {
+            val json = withTimeoutOrNull(if (hurry) 10_000 else 45_000) { Net.patient(if (hurry) listOf(700) else listOf(1500, 4000)) {
                 delay((1100 - (System.currentTimeMillis() - asked)).coerceIn(0, 1100)); asked = System.currentTimeMillis()
                 runInterruptible(Dispatchers.IO) { quick.newCall(request).execute().use { r ->
                     val text = r.body!!.string()

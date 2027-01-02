@@ -21,7 +21,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -30,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Crash.watch(this)
+        if (savedInstanceState == null) asked(intent)
         bars(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
@@ -44,9 +44,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Een vraag van de assistent, zoals "navigeer naar Gent". */
+    private fun asked(intent: android.content.Intent?) {
+        when (val what = Hearing.asked(intent?.data)) { is Point -> ui.planTo(Place("Gekozen plek", "", what)); is String -> ui.hear(what) }
+        intent?.data = null
+    }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); asked(intent) }
+
     override fun onStop() {
         super.onStop()
-        ui.leave()
         ui.rememberView()
     }
 
@@ -60,9 +66,10 @@ class MainActivity : ComponentActivity() {
 /** Toestand van de app; overleeft draaien en wisselen van thema. */
 class Ui(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
-    private val tileStore = TileStore(app)
+    private val tools = Tools.of(app)
+    private val tileStore = tools.store
     private val search = Search()
-    val tiles = Tiles(tileStore)
+    val tiles = tools.tiles
     val control = MapControl(app, tiles)
     val snackbar = SnackbarHostState()
 
@@ -71,20 +78,12 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var ov by mutableStateOf(store.ov); private set
     var relief by mutableStateOf(store.relief); private set
     fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
-    fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.LIVE in v.shown) }
+    fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.TRAIN in v.shown) }
     var spots by mutableStateOf(store.spots); private set
     /** Achter het stuur leiden zaken af: daar staan ze uit, tot je ze zelf weer aanzet. */
     private var quiet by mutableStateOf(false)
     val venues: Pick<Venue> get() = if (quiet && Nav.state != null) spots.copy(on = false) else spots
     fun pickSpots(v: Pick<Venue>) { quiet = false; spots = v; store.spots = v }
-    var reviews by mutableStateOf(store.reviews); private set
-    fun showReviews(on: Boolean) { reviews = on; store.reviews = on }
-    var googleTab by mutableStateOf(store.googleTab); private set
-    fun pick(t: GoogleTab) { googleTab = t; store.googleTab = t }
-    /** Wie de app verlaat terwijl Google openstaat, heeft geen crash gehad. */
-    fun leave() { if (store.googleOpen) store.googleOpen = false }
-    /** Stopte de app de vorige keer met het venster van Google open? Dan zetten we het uit. */
-    fun googleTrouble(): Boolean = store.googleOpen.also { if (it) { store.googleOpen = false; showReviews(false) } }
     val infos = PlaceInfos()
     var depth by mutableStateOf(store.depth); private set
     fun showDepth(on: Boolean) { depth = on; store.depth = on }
@@ -92,7 +91,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
 
     private val perrons = Perrons()
     private val direct = Direct(perrons, Live(Live.SavedBudget(app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE))))
-    val tracker by lazy { Tracker(app, viewModelScope, control, Ov.LIVE in ov.shown, perrons, direct, ::say) }
+    val tracker by lazy { Tracker(app, viewModelScope, control, Ov.TRAIN in ov.shown, perrons, direct, ::say) }
     val velo by lazy { Velo(viewModelScope, control, Cycle.VELO in cycle.shown, ::say) }
 
     var tab by mutableStateOf(Tab.MAP)
@@ -109,7 +108,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     val start = store.view
 
     // Route plannen
-    val router = Router(app, tiles)
+    val router = tools.router
     var plan by mutableStateOf<Plan?>(null); private set
     /** Welk veld van de planner een zoekresultaat krijgt; null is gewoon zoeken. */
     var field by mutableStateOf<PlanField?>(null)
@@ -118,7 +117,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
     private var planning: Job? = null
     private var fetchJob: Job? = null
 
-    val roads = Roads(app)
+    val roads = tools.roads
     /** Waterbus en veer in Antwerpen. */
     private val boats by lazy { Boats(app.assets.open("veren.json").bufferedReader().use { it.readText() }) }
     /** Perronkanten, van het toestel gelezen zodra de app start. */
@@ -284,10 +283,10 @@ class Ui(app: Application) : AndroidViewModel(app) {
             val from = Locator.now(getApplication(), control.position()) ?: return@launch say("Ik ken je positie niet. Staat je locatie aan?")
             try {
                 val route = router.route(from, target.at, if (leg.ride == Ride.BIKE) Flavour.BIKE_BALANCED else Flavour.FOOT_SHORT)
-                val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
+                val seed = control.location()
                 Nav.voice = store.speak
                 closeJourney(); closePlan(); control.mark(target.at); tab = Tab.MAP
-                Nav.start(getApplication(), named, target, router)
+                Nav.start(getApplication(), route, target, router, seed = seed)
             } catch (e: IOException) { say(e.message ?: "Geen route gevonden.") }
         }
     }
@@ -316,16 +315,33 @@ class Ui(app: Application) : AndroidViewModel(app) {
         val p = plan ?: return
         val route = p.routes[p.chosen] ?: return
         val to = p.to ?: route.nodes.lastOrNull()?.let { Place("Knooppunt ${it.number}", "", it.place) } ?: return
-        viewModelScope.launch {
-            // Straatnamen ophalen mag de start hoogstens even ophouden.
-            val named = withTimeoutOrNull(4000) { try { router.named(route) } catch (_: IOException) { route } } ?: route
-            Nav.voice = store.speak
-            quiet = route.flavour.travel == Travel.CAR
-            closePlan()
-            control.mark(to.at)
-            Nav.start(getApplication(), named, to, router, if (route.flavour.travel == Travel.CAR) roads else null, p.roads[p.chosen])
-        }
+        Nav.voice = store.speak
+        quiet = route.flavour.travel == Travel.CAR
+        val seed = control.location()
+        closePlan()
+        control.mark(to.at)
+        // Meteen vertrekken. Straatnamen en een nauwkeurigere positie komen er onderweg bij.
+        Nav.start(getApplication(), route, to, router, if (route.flavour.travel == Travel.CAR) roads else null, p.roads[p.chosen], p.from == null, seed)
     }
+
+    /** De gekozen reis, met de verse tijden als je de details al opende. */
+    fun journeyOrNull(): Journey? = plan?.let { p -> p.journeys.getOrNull(p.journey) }
+    /** Begeleidt een hele reis met het openbaar vervoer, stap voor stap. */
+    fun startJourney(j: Journey) {
+        val to = plan?.to ?: return
+        Nav.voice = store.speak
+        val seed = control.location(); val choice = choice
+        closeJourney(); closePlan(); tab = Tab.MAP
+        control.mark(to.at)
+        Nav.start(getApplication(), j, to, router, object : TripHelp {
+            override suspend fun renew(j: Journey): Journey? = if (boats.owns(j.id) || j.id.isEmpty()) null else try { j.fresh(direct.fill(transit.refresh(j))) } catch (_: org.json.JSONException) { null }
+            override suspend fun again(from: Point, time: java.time.Instant, to: Point): Journey? = transit.plan(from, to, time, false, choice).list.firstOrNull { !it.cancelled }?.let { direct.fill(it) }
+            override fun side(l: Leg): ExitSide? = exits.side(l.path, l.to.at, l.to.track)
+        }, seed)
+    }
+    /** Na "Nieuwe reis" begint de reis met de rit waar je al in zit; die kent de reisplanner onder dat nummer niet. Dan verversen we enkel de rest. */
+    private fun Journey.fresh(new: Journey): Journey = if (new.legs.size == legs.size - 1) Journey(id, start, new.end, transfers, legs.take(1) + new.legs) else new
+
     fun stopNavigation() { Nav.stop(getApplication()); control.showRoutes(null); control.mark(null); control.stopGuiding() }
     fun speak(on: Boolean) { Nav.voice = on; store.speak = on }
     var voice by mutableStateOf(store.voice); private set
@@ -356,6 +372,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
         control.onTap = { select(it) }
         control.onTrain = { id -> if (plan == null && Nav.state == null) { select(null); tracker.tap(id) } }
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }
+        // Tot versie 1.0 toonde een venster de pagina van Google. De cookies die dat achterliet, ruimen we op.
+        viewModelScope.launch(Dispatchers.IO) { store.forgetGoogle(); listOf("app_webview", "cache/WebView").forEach { java.io.File(app.dataDir, it).deleteRecursively() } }
         viewModelScope.launch { exits = withContext(Dispatchers.IO) { Exits.load(app) } }
         viewModelScope.launch { control.piers = withContext(Dispatchers.IO) { boats.piers } }
         measure()
@@ -378,6 +396,10 @@ class Ui(app: Application) : AndroidViewModel(app) {
         store.places = places
         if (selected != null) selected = next
     }
+
+    /** Gaat omhoog telkens er iets ingesproken is: dan hoort het zoekveld open te staan. */
+    var heard by mutableStateOf(0); private set
+    fun hear(text: String) { tab = Tab.MAP; heard++; type(text) }
 
     fun type(text: String) {
         query = text

@@ -8,17 +8,18 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - **Kaart** in licht en donker, met drie soorten: gewoon, topografisch (reliëfschaduw en hoogtelijnen, elk apart te kiezen) en satelliet.
 - **Fiets- en wandelroutes** met keuze uit meerdere varianten, soorten wegen, drukke stukken en hoogteprofiel. Berekend op het toestel als de streek gedownload is, anders online.
 - **Fietsknooppunten**: route langs het knooppuntennetwerk, automatisch of door zelf knopen aan te tikken. De stem brengt je met gewone aanwijzingen naar het eerste knooppunt en zegt daarna enkel nog, vlak voor elk knooppunt, naar welk je verder rijdt. Werkt offline.
-- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), openbaar vervoer (trein, tram, bus, rijdende treinen, en het veer en de waterbus in Antwerpen), zaken en plekken. Elk onderdeel is apart aan te klikken.
+- **Kaartlagen** in een paneel onderaan, met de kaart zichtbaar erboven: fietslaag (knooppunten, fietspaden, Velo Antwerpen), openbaar vervoer (trein met de rijdende treinen, tram, bus, en het veer en de waterbus in Antwerpen), zaken en plekken. Elk onderdeel is apart aan te klikken.
 - **OV-laag** met de lijnen, lijnnummers en haltes van trein, tram en bus in België, Nederland, Luxemburg, Duitsland en Frankrijk. Metro staat bij tram. Tik op een halte voor de lijnen en de vertrektijden. Zit in de app en werkt dus ook offline; enkel de vertrektijden hebben internet nodig.
 - **Namen in Latijns schrift**, overal ter wereld: de naam in ons schrift uit OpenStreetMap als die er is, anders omgezet. Chinese tekens zonder Engelse naam krijgen hun Chinese uitspraak, ook in Japan; Arabisch en Hebreeuws missen de klinkers die ze zelf niet schrijven.
 - **3D-kaart**: gebouwen in hoogte op elke kaart, met een schuine blik. Aan en uit met de kubus rechts op de kaart.
 - **Velo Antwerpen**, als onderdeel van de fietslaag: alle stations met het aantal fietsen en hoe vol ze zijn, elke minuut ververst. Tik op een station voor de vrije plaatsen. Heeft internet nodig.
-- **Zaken en plekken** uit OpenStreetMap: eten en drinken, winkels, bedrijven en vrije tijd. Tik op een zaak voor de openingsuren en reviews op de pagina van Google Maps zelf, in een browservenster in de app; de app leest er niets uit. Uit te zetten bij Instellingen; dan komen openingsuren, adres, telefoon en website uit OpenStreetMap (via Nominatim).
-- **Navigatie** met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
-- **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. Heeft internet nodig.
+- **Zaken en plekken** uit OpenStreetMap: eten en drinken, winkels, bedrijven en vrije tijd. Tik op een zaak voor openingsuren, adres, telefoon en website (via Nominatim). Zijn er geen uren bekend, dan zoekt een knop ze in je browser op met Qwant.
+- **Navigatie** die meteen start, ook als gps nog zoekt, met gesproken aanwijzingen in het Vlaams (`nl-BE`, nooit een Nederlandse stem), straatnamen, herberekenen en een melding op het vergrendelscherm. Loopt door met het scherm uit.
+- **Openbaar vervoer** in België, Nederland, Duitsland en Frankrijk: trein, tram, metro, bus en autocar, met overstappen, perrons en vertragingen waar de vervoerder die deelt. Ook met de fiets naar de halte. Vertrektijden per halte. De app begeleidt je door de hele reis: naar de halte, instappen, uitstappen en overstappen, met stem, en ook op de klok als er geen gps is. Heeft internet nodig.
+- **Android Auto**: navigeren met de auto op het scherm van je wagen, met je bewaarde plekken, zoeken, inspreken en live verkeer. Fietsen, wandelen en openbaar vervoer blijven op de telefoon. Zie hieronder.
 - **DeWaterbus en het Sint-Annaveer** in Antwerpen: aanlegplaatsen op de kaart en in het zoeken, vertrektijden, alle haltes per afvaart, en in de reisplanner (één boot, zonder overstap op tram of bus). De dienstregeling zit in de app en is niet live.
 - **Rijdende treinen** op de kaart, als onderdeel van de OV-laag, met vertraging waar die gekend is: NMBS, NS, SNCF, DB, Eurostar, European Sleeper, GoVolta en andere. Van CFL is enkel de dienstregeling open. De plaats is berekend uit de tijden en de vertraging. Zoek een trein op nummer en laat de kaart meerijden.
-- **Zoeken** naar plaatsen, adressen en haltes.
+- **Zoeken** naar plaatsen, adressen en haltes, getypt of ingesproken.
 - **Bewaarde plekken** en je eigen positie volgen.
 - **Offline**: wat je bekeek blijft bewaard, en je kan kaartgebieden en routegegevens vooraf downloaden.
 
@@ -31,6 +32,8 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Router.kt` rekent op het toestel of online en downloadt streken, `Nav.kt` is de dienst die doorloopt met het scherm uit, `Speaker.kt` de Vlaamse stem, `Plan.kt` de schermen.
 - `brouter/` is de ongewijzigde broncode van BRouter 1.7.11 (MIT).
 - `Transit.kt` vraagt en leest reizen en vertrektijden van Transitous, `Journeys.kt` toont ze.
+- `Trip.kt` begeleidt je door een reis met het openbaar vervoer (zonder Android, dus volledig getest), `TripViews.kt` toont de stappen.
+- `Car.kt` zijn de schermen voor Android Auto, `CarMap.kt` tekent er de kaart, `Hearing.kt` doet het inspreken. `Tools.kt` houdt bij wat telefoon en auto delen.
 - `Live.kt` leest de live bestanden (GTFS-Realtime) van De Lijn, TEC, Nederlandse vervoerders, SNCF en Rijsel. `Direct.kt` legt ze over de tijden van Transitous, dat als back-up dient. De Lijn en TEC mogen zonder sleutel een honderdtal keer per dag bevraagd worden; de app telt mee. MIVB, DB, Parijs en Luxemburg geven hun gegevens enkel met een persoonlijke sleutel; daar blijft Transitous de bron.
 - `Drive.kt` leest autoroutes van Valhalla (server van FOSSGIS), `Traffic.kt` legt er live meldingen van het Vlaams Verkeerscentrum en snelheden van de meetlussen op, `Roads.kt` haalt die op. Enkel Vlaanderen heeft live verkeer.
 - `Avoid.kt` kent wat je met de auto wil vermijden. De lage-emissiezones staan in `lez.json`, dat `tools/uitstap.sh` mee uit OpenStreetMap bouwt.
@@ -38,13 +41,16 @@ Native Android-app met kaart, fiets- en wandelnavigatie, openbaar vervoer en tre
 - `Exits.kt` zegt aan welke kant je uitstapt, met `uitstap.json` dat `tools/uitstap.sh` uit OpenStreetMap bouwt, voor dezelfde landen als de OV-laag.
 - `Perrons.kt` haalt sporen en live vertraging van NMBS-treinen bij iRail, want Transitous mist de meeste.
 - `Trains.kt` berekent waar een trein is, `Tracker.kt` houdt ze bij, `GoVolta.kt` kent de dienstregeling van GoVolta (ingebouwd, met de tijden en vertraging van de dag uit de Nederlandse open data via Transitous, en in België van iRail).
-- `PlaceInfo.kt` vraagt bij een tik de gegevens van een plek op, `OpeningHours.kt` leest openingsuren, `Reviews.kt` toont de pagina van Google Maps.
+- `PlaceInfo.kt` vraagt bij een tik de gegevens van een plek op, `OpeningHours.kt` leest openingsuren.
 - `VeloFeed.kt` leest de open gegevens (GBFS) van Velo Antwerpen, `Velo.kt` ververst ze zolang de stad in beeld is.
 - `Nodes.kt` is de graaf van fietsknooppunten. `tools/knopen.sh` haalt ze uit OpenStreetMap.
 - `Places.kt` zoeken en bewaren, `App.kt` de schermen, `Theme.kt` en `Glass.kt` de vormgeving (overgenomen van TCS Shift).
 - `tools/knopen.sh` en `tools/knopen.py` de fietsknooppunten, `tools/ov.sh` en `tools/ov.py` de lijnen en haltes van het openbaar vervoer.
 
 De kaart tekent in een `TextureView` (`textureMode`). Met de standaard `SurfaceView` kan het glas de kaart niet breken.
+
+## Android Auto
+Android Auto toont standaard enkel apps uit Google Play. Voor een app die je zelf installeerde: open de instellingen van Android Auto op je telefoon, tik onderaan enkele keren op de versie tot de ontwikkelaarsinstellingen verschijnen, en zet daar **Onbekende bronnen** aan. Daarna staat Famo Maps tussen de apps in de auto.
 
 ## Bronnen
 OpenStreetMap (ODbL), OpenFreeMap en OpenMapTiles, Terrain Tiles op AWS, Digitaal Vlaanderen, Service public de Wallonie, PDOK, IGN, Sentinel-2 cloudless van EOX (CC BY-NC-SA 4.0), Transitous, iRail, Belgian Mobility, OpenOV, SNCF en ilévia (via transport.data.gouv.fr, ODbL), BRouter.

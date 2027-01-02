@@ -37,18 +37,16 @@ class PlaceInfoTest {
         assertFalse(OpeningHours.feast(LocalDate.parse("2027-07-21"), "nl")); assertFalse(OpeningHours.feast(LocalDate.parse("2027-03-28"), "be"))
     }
 
-    @Test fun namenMetSpatiesEnTekens() {
+    @Test fun openingsurenOpzoeken() {
         val at = Point(51.05, 3.72)
-        assertEquals("https://www.google.com/maps/search/The+Celtic+Towers/@51.050000,3.720000,18z?hl=nl", googlePage(Place("The Celtic Towers", "Bar", at)))
-        for (name in listOf("100% Puur", "Café 't Hoekje & Co", "50%d %s %.6f", "B/W #1?", "Crêperie", "寿司", "%")) googlePage(Place(name, "", at)).let { assertTrue(it, it.endsWith("/@51.050000,3.720000,18z?hl=nl") && " " !in it) }
+        assertEquals("https://www.qwant.com/?q=Panos+Veldstraat%2C+Gent+openingsuren&t=web", hoursSearch(Place("Panos", "Bakkerij", at), "Veldstraat, Gent"))
+        for (name in listOf("100% Puur", "Café 't Hoekje & Co", "B/W #1?", "寿司", "%")) hoursSearch(Place(name, "", at), null).let { assertTrue(it, it.endsWith("+openingsuren&t=web") && it.count { c -> c == '&' || c == '#' } == 1) }
+        assertEquals("Korenmarkt, Gent", PlaceInfo.here("""{"address":{"road":"Korenmarkt","city":"Gent"}}""")); assertNull(PlaceInfo.here("""{"error":"x"}"""))
     }
 
-    @Test fun juisteVestiging() {
-        val at = Point(51.05, 3.72); val p = Place("Panos", "Bakkerij", at)
-        assertEquals(listOf("https://www.google.com/maps/search/Panos%2C+Veldstraat%2C+Gent/@51.050000,3.720000,18z?hl=nl", googlePage(p)), googlePages(p, "Veldstraat, Gent")); assertEquals(1, googlePages(p, null).size)
-        assertEquals(Point(51.0501, -3.7202), googleSpot("https://www.google.com/maps/place/Panos/@51.1,3.9,17z/data=!3m1!4b1!4m6!3m5!1s0x47:0x1!8m2!3d51.0501!4d-3.7202!16s%2Fg%2F1?hl=nl"))
-        assertNull(googleSpot("https://www.google.com/maps/search/Panos/@51.05,3.72,18z")); assertNull(googleSpot("https://www.google.com/maps/place/Panos/@51.1,3.9,17z"))
-        assertEquals("Korenmarkt, Gent", PlaceInfo.here("""{"address":{"road":"Korenmarkt","city":"Gent"}}""")); assertNull(PlaceInfo.here("""{"error":"x"}"""))
+    @Test fun ingesprokenBestemming() {
+        assertEquals("Station van Gent", Hearing.clean("navigeer naar het station van Gent.")); assertEquals("Borzestraat 5 Antwerpen", Hearing.clean("Borzestraat 5 Antwerpen")); assertEquals("Markt", Hearing.clean("breng me naar de markt"))
+        assertEquals("Gaststraat", Hearing.clean("Gaststraat")); assertEquals("Zoekt", Hearing.clean("zoekt")); assertEquals("Lier", Hearing.clean("ik wil naar Lier"))
     }
 
     @Test fun leestPlek() {

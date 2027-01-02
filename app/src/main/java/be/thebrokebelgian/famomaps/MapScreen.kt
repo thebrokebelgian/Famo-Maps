@@ -435,7 +435,15 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
     var centred by mutableStateOf(true); private set
 
     private var trip: Journey? = null
-    fun showJourney(j: Journey?) { trip = j; routes = null; map?.style?.takeIf { it.isFullyLoaded }?.let(::routes) }
+    fun showJourney(j: Journey?) { trip = j; tripLeg = -1; routes = null; map?.style?.takeIf { it.isFullyLoaded }?.let(::routes) }
+
+    /** De hele reis tijdens de begeleiding, met het stuk waar je nu mee bezig bent erbovenop. */
+    fun showTrip(t: Trip, walk: Route?, done: Double) {
+        trip = t.journey; tripLeg = t.leg
+        routes = walk?.let { Shown(it, emptyList(), done, null) }
+        map?.style?.takeIf { it.isFullyLoaded }?.let(::routes)
+    }
+    private var tripLeg = -1
 
     fun showRoutes(chosen: Route?, others: List<Route> = emptyList(), done: Double = 0.0, roads: RoadState? = null) {
         trip = null
@@ -464,7 +472,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             shown.roads?.spots?.filter { it.to > shown.done && it.kind != Hazard.QUEUE }?.forEach { s -> r.pointAt(s.from).let { features += Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat)).apply { addStringProperty("soort", "gevaar") } } }
         }
         trip?.let { j ->
-            j.legs.forEach { l ->
+            j.legs.forEachIndexed { i, l ->
+                // De eigen wandelroute staat er al, met wat je al deed in het grijs.
+                if (i == tripLeg && shown != null) return@forEachIndexed
                 line(l.path, if (l.ride.onFoot) "stap" else "rit")
                 if (l.path.size >= 2) features.last().addStringProperty("kleur", "#%06X".format(l.color))
             }
@@ -544,18 +554,29 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             latitude = at.lat; longitude = at.lon; bearing = state.bearing; speed = state.speed; accuracy = state.accuracy; time = System.currentTimeMillis()
         })
     }
-    fun recentre(how: Travel, density: Float) {
-        val foot = how == Travel.FOOT
+    fun recentre(how: Travel, density: Float, /** Aan een halte of in een rit wil je zien waar je bent, niet wat er vlak voor je ligt. */ zoom: Double? = null) {
+        val foot = how == Travel.FOOT || how == Travel.TRANSIT
         val component = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
         centred = true
-        component.setCameraMode(CameraMode.TRACKING_GPS, 700, if (foot) 16.6 else if (how == Travel.CAR) 15.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
+        component.setCameraMode(CameraMode.TRACKING_GPS, 700, zoom ?: if (how == Travel.TRANSIT) 14.2 else if (foot) 16.6 else if (how == Travel.CAR) 15.6 else 16.8, null, if (foot) 0.0 else 48.0, null)
         lower(foot, density, 4)
     }
+    /** Vaste marges, voor een scherm waar panelen een stuk van de kaart bedekken: links, boven, rechts, onder, in pixels. */
+    var frame: DoubleArray? = null
+    fun reframe() = lower(false, 1f, 2)
+    /** Verschuiven en zoomen als het scherm de vingers zelf niet doorgeeft, zoals in de auto. */
+    fun pan(x: Float, y: Float) { loose(); map?.scrollBy(-x, -y) }
+    fun scale(by: Double, x: Float?, y: Float?) {
+        val step = kotlin.math.ln(by) / kotlin.math.ln(2.0)
+        if (guiding && centred) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.zoomWhileTracking(((map?.cameraPosition?.zoom ?: 15.0) + step).coerceIn(5.0, 18.0), 300)
+        else map?.easeCamera(if (x != null && y != null && x >= 0) CameraUpdateFactory.zoomBy(step, android.graphics.Point(x.toInt(), y.toInt())) else CameraUpdateFactory.zoomBy(step), 200)
+    }
+    private fun loose() { stopFollowing(); if (guiding && centred) { centred = false; map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.cameraMode = CameraMode.NONE } }
     /** Zet je positie lager op het scherm, zodat je vooral ziet wat komt. Tijdens een overgang negeert MapLibre dit; daarom enkele keren. */
     private fun lower(foot: Boolean, density: Float, tries: Int) {
         if (!guiding || !centred || tries == 0) return
         handler.postDelayed({
-            if (guiding && centred) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.paddingWhileTracking(doubleArrayOf(0.0, (if (foot) 60 else 260) * density.toDouble(), 0.0, 0.0), 400)
+            if (guiding && centred) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.paddingWhileTracking(frame ?: doubleArrayOf(0.0, (if (foot) 60 else 260) * density.toDouble(), 0.0, 0.0), 400)
             lower(foot, density, tries - 1)
         }, 1000)
     }
@@ -578,7 +599,10 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         override fun onCameraTrackingChanged(mode: Int) = Unit
     }
     @SuppressLint("MissingPermission")
-    fun position(): Point? = if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.lastKnownLocation?.let { Point(it.latitude, it.longitude) } else null
+    fun position(): Point? = location()?.let { Point(it.latitude, it.longitude) }
+    /** De positie van de stip op de kaart, met nauwkeurigheid en tijdstip. */
+    @SuppressLint("MissingPermission")
+    fun location(): android.location.Location? = if (located) map?.locationComponent?.takeIf { it.isLocationComponentActivated }?.lastKnownLocation else null
 
     companion object {
         private const val CONTOURS = "hoogtelijnen"

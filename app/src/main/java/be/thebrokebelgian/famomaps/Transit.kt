@@ -48,6 +48,8 @@ class Leg(val ride: Ride, val line: String, val towards: String?, val company: S
           val path: List<Point>, val live: Boolean, val cancelled: Boolean, val metres: Double, val alerts: List<String>, val trip: String?, val number: String? = null) {
     fun copy(from: Halt = this.from, to: Halt = this.to, live: Boolean = this.live, cancelled: Boolean = this.cancelled, stops: List<Halt> = this.stops) = Leg(ride, line, towards, company, color, from, to, stops, path, live, cancelled, metres, alerts, trip, number)
     val minutes: Int get() = if (from.time != null && to.time != null) Duration.between(from.time, to.time).toMinutes().toInt() else 0
+    /** Zoals je de rit noemt: bij een trein hoort het nummer erbij. */
+    val title: String get() = if (ride == Ride.TRAIN) Transit.trainName(line, number) else line
 }
 
 class Journey(val id: String, val start: Instant, val end: Instant, val transfers: Int, val legs: List<Leg>) {
@@ -64,7 +66,9 @@ class Journey(val id: String, val start: Instant, val end: Instant, val transfer
 /** Eén bladzijde met reizen; met de cursors vraag je vroegere of latere. */
 class Journeys(val list: List<Journey>, val earlier: String?, val later: String?)
 
-data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null)
+data class Departure(val ride: Ride, val line: String, val towards: String, val color: Int, val halt: Halt, val live: Boolean, val cancelled: Boolean, val number: String? = null, val trip: String? = null) {
+    val title: String get() = if (ride == Ride.TRAIN) Transit.trainName(line, number) else line
+}
 
 /** Voorkeuren voor het openbaar vervoer. [slack] is extra overstaptijd in minuten. */
 data class TransitChoice(val bike: Boolean = false, /** Waar je niet mee wil reizen. */ val skip: Set<Ride> = emptySet(), val slack: Int = 0) {
@@ -156,7 +160,26 @@ class Transit {
         fun stopNumber(stopId: String?): String? = stopId?.replace(Regex("^[a-z]{2}-[^_]+_"), "")
         /** Stationsnummer als de halte uit de gegevens van de NMBS komt. */
         fun nmbs(stopId: String?): String? = stopId?.takeIf { it.startsWith("be-sncb_") }?.let { Regex("8\\d{6}").find(it)?.value }
-        private fun number(o: JSONObject) = (o.text("tripShortName") ?: o.text("displayName"))?.let { Regex("\\d+").findAll(it).lastOrNull()?.value }
+        private fun number(o: JSONObject) = trainNumber(o.text("displayName"), o.text("tripShortName"))
+        /** Lijnnamen zoals "S 5" en "RE 7": dat cijfer is geen treinnummer. */
+        private val LINES = setOf("S", "R", "RE", "RB", "RS", "IRE")
+        /**
+         * Het nummer van de trein zelf. De vervoerder geeft het meestal apart, als [short]; anders staat het soms achter de naam, zoals in "IC 1903" of "RE1 (26842)".
+         * "S32" en "RB61" zijn namen van een verbinding: zonder ander gegeven kennen we het nummer dan niet.
+         */
+        fun trainNumber(display: String?, short: String? = null): String? {
+            fun clean(s: String) = s.trim().trimStart('0').ifEmpty { null }
+            short?.trim()?.substringAfterLast(' ')?.takeIf { n -> n.any(Char::isDigit) }?.let(::clean)?.let { return it }
+            val name = display?.trim() ?: return null
+            Regex("\\((\\d+)\\)$").find(name)?.let { return clean(it.groupValues[1]) }
+            val digits = Regex("[ _](\\d+)$").find(name)?.groupValues?.get(1) ?: return null
+            return if (digits.length <= 2 && name.substringBefore(' ') in LINES) null else clean(digits)
+        }
+        /** Naam van de verbinding met het treinnummer erachter: "IC 1903", "S32 18650", "RE1 26842". */
+        fun trainName(line: String, number: String?): String {
+            val name = line.replace(Regex("\\s*\\(\\d+\\)$"), "")
+            return if (number == null || name.split(' ', '_').any { it.trimStart('0') == number }) name else "$name $number"
+        }
         private fun color(o: JSONObject, ride: Ride): Int = o.text("routeColor")?.removePrefix("#")?.toIntOrNull(16)
             // Wit en bijna wit zijn als lijn op de kaart onzichtbaar.
             ?.takeIf { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) in 40..690 } ?: ride.color

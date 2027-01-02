@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
 
 private val dayName = DateTimeFormatter.ofPattern("EEE d MMM", Locale.forLanguageTag("nl-BE"))
 fun day(d: LocalDate): String = when (d) { LocalDate.now() -> "Vandaag"; LocalDate.now().plusDays(1) -> "Morgen"; else -> d.format(dayName) }
-private fun name(h: Halt, ui: Ui): String = when (h.name) { "START" -> ui.plan?.from?.name ?: HERE; "END" -> ui.plan?.to?.name ?: "Bestemming"; else -> h.name }
+fun name(h: Halt, ui: Ui): String = when (h.name) { "START" -> ui.plan?.from?.name ?: HERE; "END" -> ui.plan?.to?.name ?: Nav.state?.target?.name ?: "Bestemming"; else -> h.name }
 val late: Color @Composable get() = MaterialTheme.colorScheme.error
 
 /** "18:39 tot 08:00 (+1)" als je de volgende dag aankomt. */
@@ -115,6 +115,7 @@ private fun JourneyRow(j: Journey, on: Boolean, onClick: () -> Unit) {
             // Ritten krijgen breedte volgens duur, met een minimum; stappen en fietsen hebben altijd dezelfde breedte.
             shown.forEach { l -> LegChip(l, shown.size > 4 && !l.ride.onFoot, if (l.ride.onFoot) Modifier.width(if (l.minutes > 9) 50.dp else 44.dp) else Modifier.weight(maxOf(l.minutes.toFloat(), j.minutes * .16f, 1f))) }
         }
+        j.rides.filter { it.ride == Ride.TRAIN && it.number != null }.takeIf { it.isNotEmpty() }?.let { t -> Detail("Trein " + t.joinToString(", dan ") { it.title }) }
     }
 }
 
@@ -129,7 +130,7 @@ private fun LegChip(l: Leg, tight: Boolean, modifier: Modifier) {
     }
 }
 
-/** In de balk volstaat "IC" of "ICE"; het treinnummer staat in de details. */
+/** In de balk is enkel plaats voor "IC" of "ICE"; de treinnummers staan eronder. */
 private fun short(l: Leg) = if (l.ride == Ride.TRAIN) l.line.substringBefore(" ").ifBlank { l.line } else l.line
 
 @Composable
@@ -149,12 +150,12 @@ fun WhileVisible(key: Any, work: suspend () -> Unit) {
 
 /** De hele reis onder elkaar, met perrons en vertragingen. Ververst zichzelf elke minuut. */
 @Composable
-fun JourneyModal(ui: Ui, onClose: () -> Unit) {
+fun JourneyModal(ui: Ui, onClose: () -> Unit, onStart: (() -> Unit)? = null) {
     val j = ui.journey
     WhileVisible(Unit) { while (true) { delay(60_000); ui.refreshJourney() } }
     val close = { ui.closeJourney(); onClose() }
     if (j == null) { LaunchedEffect(Unit) { onClose() }; return }
-    LiquidModal(hours(j), close, dismiss = "Sluiten") {
+    LiquidModal(hours(j), close, if (onStart != null) "Start" else null, { onClose(); onStart?.invoke() }, dismiss = "Sluiten") {
         Detail(listOfNotNull(span(j.minutes), if (j.transfers == 0) "rechtstreeks" else "${j.transfers} overstap${if (j.transfers > 1) "pen" else ""}",
             if (j.live) "live vertragingen" else "volgens dienstregeling").joinToString(", "))
         j.missed?.let { Warning("De overstap op ${it.line} lukt door de vertraging waarschijnlijk niet meer. Zoek een latere reis.") }
@@ -188,11 +189,11 @@ private fun LegBlock(ui: Ui, l: Leg, first: Boolean, last: Boolean) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(l.ride.glyph, 18.dp, scheme.onSurfaceVariant)
                     Text("${l.minutes} min ${if (l.ride == Ride.BIKE) "fietsen" else if (l.from.name == l.to.name) "om over te stappen" else "stappen"}${if (l.metres >= 50) ", ${distance(l.metres)}" else ""}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    if (l.metres >= 150) Text("Navigeer", Modifier.clip(CircleShape).background(scheme.primary.copy(alpha = .16f)).clickable(role = Role.Button) { ui.guideTo(l) }.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                    if (l.metres >= 150 && Nav.state == null) Text("Navigeer", Modifier.clip(CircleShape).background(scheme.primary.copy(alpha = .16f)).clickable(role = Role.Button) { ui.guideTo(l) }.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LineBadge(l.ride, l.line, l.color)
+                    LineBadge(l.ride, l.title, l.color)
                     if (l.cancelled) Text("Rijdt niet", style = MaterialTheme.typography.labelLarge, color = late) else if (l.live) Text(if (l.from.delay >= 1) "+${l.from.delay} min" else "op tijd", style = MaterialTheme.typography.labelLarge, color = if (l.from.delay >= 1) late else scheme.primary)
                 }
                 if (l.towards != null) Text("Richting ${l.towards}", style = MaterialTheme.typography.bodyMedium)
@@ -369,7 +370,10 @@ private fun DepartureRow(d: Departure, onClick: () -> Unit) {
             Text(if (d.cancelled) "rijdt niet" else if (d.halt.delay >= 1) "+${d.halt.delay} min" else if (d.live) "op tijd" else "gepland", style = MaterialTheme.typography.labelSmall, color = if (d.halt.delay >= 1 || d.cancelled) late else if (d.live) scheme.primary else scheme.onSurfaceVariant)
         }
         LineBadge(d.ride, if (d.ride == Ride.TRAIN) d.line.substringBefore(" ") else d.line, d.color)
-        Text(d.towards, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(d.towards, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (d.ride == Ride.TRAIN && d.number != null) Detail("Trein ${d.number}")
+        }
         if (d.halt.track != null) Detail("${d.ride.stand} ${d.halt.track}")
         if (d.trip != null) Icon(Glyph.NEXT, 16.dp, scheme.onSurfaceVariant)
     }

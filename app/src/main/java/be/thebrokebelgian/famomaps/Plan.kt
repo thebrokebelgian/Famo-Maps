@@ -46,6 +46,9 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -68,10 +71,29 @@ object Locator {
         if (known != null) return known
         if (!allowed(c)) return null
         val m = c.getSystemService(LocationManager::class.java)
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { it in m.allProviders && m.isProviderEnabled(it) }
-        providers.mapNotNull { m.getLastKnownLocation(it) }.maxByOrNull { it.time }?.takeIf { System.currentTimeMillis() - it.time < 120_000 }?.let { return Point(it.latitude, it.longitude) }
-        val provider = providers.firstOrNull() ?: return null
-        return withTimeoutOrNull(20_000) {
+        last(c, 120_000)?.let { return Point(it.latitude, it.longitude) }
+        // Alle bronnen tegelijk: wifi en zendmasten antwoorden meestal binnen een seconde, gps heeft binnenshuis soms minuten nodig.
+        val first = withTimeoutOrNull(15_000) {
+            channelFlow { sources(m).forEach { s -> launch { ask(c, m, s)?.let { send(it) } } } }.firstOrNull()
+        }
+        // Liever vertrekken van waar je daarnet was dan helemaal niet.
+        return first ?: last(c, 1_800_000)?.let { Point(it.latitude, it.longitude) }
+    }
+
+    /** Alles wat een positie kan geven, het nauwkeurigste eerst. */
+    fun sources(m: LocationManager): List<String> = (listOf(LocationManager.GPS_PROVIDER) + (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) listOf(LocationManager.FUSED_PROVIDER) else emptyList()) + LocationManager.NETWORK_PROVIDER)
+        .filter { it in m.allProviders && m.isProviderEnabled(it) }
+
+    /** De laatst gekende positie van om het even welke bron, hoogstens [age] milliseconden oud. */
+    @SuppressLint("MissingPermission")
+    fun last(c: Context, age: Long): android.location.Location? {
+        if (!allowed(c)) return null
+        val m = c.getSystemService(LocationManager::class.java)
+        return sources(m).mapNotNull { m.getLastKnownLocation(it) }.filter { System.currentTimeMillis() - it.time < age }.maxByOrNull { it.time }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun ask(c: Context, m: LocationManager, provider: String): Point? =
             suspendCancellableCoroutine { go ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val cancel = CancellationSignal()
@@ -88,8 +110,6 @@ object Locator {
                     @Suppress("DEPRECATION") m.requestSingleUpdate(provider, listener, android.os.Looper.getMainLooper())
                 }
             }
-        }
-    }
 }
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm")
@@ -107,6 +127,7 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         if (plan.from == null && plan.to != null && !Locator.allowed(context)) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     val go = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Locator.allowed(context)) ui.startNavigation() else ui.say("Navigeren kan enkel met je exacte locatie.") }
+    val ride = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Locator.allowed(context)) ui.journeyOrNull()?.let(ui::startJourney) else ui.say("Begeleiden kan enkel met je exacte locatie.") }
     val side = with(density) { 44.dp.roundToPx() }
     val trip = plan.journeys.getOrNull(plan.journey)
     LaunchedEffect(trip, top, bottom) {
@@ -173,14 +194,15 @@ fun BoxScope.PlanChrome(ui: Ui, plan: Plan, onSearch: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton("Sluiten", Modifier.weight(1f)) { ui.closePlan() }
+            val needed = listOfNotNull(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
             if (plan.travel == Travel.TRANSIT) {
                 val overlay = LocalOverlay.current
-                FormButton("Bekijk reis", Modifier.weight(1f), primary = true, enabled = trip != null) { trip?.let { ui.openJourney(it); overlay.show { JourneyModal(ui, overlay::close) } } }
+                fun start() { if (needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) ui.journeyOrNull()?.let(ui::startJourney) else ride.launch((needed + Manifest.permission.ACCESS_COARSE_LOCATION).toTypedArray()) }
+                FormButton("Bekijk", Modifier.weight(1f), enabled = trip != null) { trip?.let { ui.openJourney(it); overlay.show { JourneyModal(ui, overlay::close) { start() } } } }
+                FormButton("Start", Modifier.weight(1f), primary = true, enabled = trip != null && !trip.cancelled) { start() }
             } else if (plan.error != null) FormButton("Opnieuw", Modifier.weight(1f), primary = true) { ui.retryPlan() }
             else FormButton("Start", Modifier.weight(1f), primary = true, enabled = route != null) {
-                val needed = listOfNotNull(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
-                    .filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                if (needed.isEmpty()) ui.startNavigation() else go.launch((needed + Manifest.permission.ACCESS_COARSE_LOCATION).toTypedArray())
+                if (needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) ui.startNavigation() else go.launch((needed + Manifest.permission.ACCESS_COARSE_LOCATION).toTypedArray())
             }
         }
     }
@@ -365,8 +387,6 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
     val p = state.progress
     val foot = state.route.flavour.travel == Travel.FOOT
     val car = state.route.flavour.travel == Travel.CAR
-    /** Verder weg dan dit toont het scherm nog geen afslag, enkel dat je de weg volgt. */
-    val away = if (foot) 250 else if (car) 2000 else 600
     LaunchedEffect(state.at, state.bearing, state.route, isDark, ui.base) { ui.control.guide(state, density) }
     LaunchedEffect(state.route, state.roads, p?.along?.div(if (car) 15 else 4)?.toInt()) { ui.control.showRoutes(state.route, emptyList(), p?.along ?: 0.0, state.roads) }
     // Het scherm blijft aan zolang je de kaart volgt; zelf uitzetten kan altijd, de stem gaat door.
@@ -376,44 +396,8 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    val shape = RoundedCornerShape(30.dp)
     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.fillMaxWidth().clip(shape).glass(30.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(accent), contentAlignment = Alignment.Center) {
-                    Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > away) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
-                }
-                Column(Modifier.weight(1f)) {
-                    val far = p != null && p.onRoute && !p.arrived && p.toNext > away
-                    when {
-                        state.rerouting -> Big("Nieuwe route", "Even geduld")
-                        p == null -> Big("Wachten op gps", "Naar ${state.target.name}")
-                        p.arrived -> Big("Je bent er", state.target.name)
-                        !p.onRoute -> Big("Ga naar de route", "${distance(p.offset)} van je vandaan")
-                        far -> Big(distance(p.toNext), if (foot) "Volg het pad" else "Volg de weg")
-                        p.next.side == Side.ARRIVE -> Big(distance(p.toNext), state.target.name)
-                        else -> Big(distance(p.toNext), p.next.text())
-                    }
-                }
-            }
-            val then = when {
-                p == null || !p.onRoute || p.arrived || state.rerouting -> null
-                p.toNext > away -> p.next
-                p.after != null && p.after.at - p.next.at < if (car) 400 else 150 -> p.after
-                else -> null
-            }
-            val lanes = p?.takeIf { it.onRoute && !it.arrived && it.toNext < 1200 && !state.rerouting }?.next?.lanes.orEmpty()
-            if (lanes.isNotEmpty()) Row(Modifier.padding(top = 12.dp).semantics { contentDescription = "Rijstroken: neem ${lanes.withIndex().filter { it.value.good }.joinToString(" of ") { "${it.index + 1}" }} van ${lanes.size}, geteld van links" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                lanes.forEach { l -> Box(Modifier.size(38.dp, 40.dp).clip(RoundedCornerShape(10.dp)).background(if (l.good) accent else scheme.onSurface.copy(alpha = .08f)), contentAlignment = Alignment.Center) { Icon(glyph(l.side), 22.dp, if (l.good) onAccent else scheme.onSurfaceVariant.copy(alpha = .6f)) } }
-            }
-            if (then != null) {
-                HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 10.dp), color = scheme.onSurface.copy(alpha = .12f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(glyph(then.side), 20.dp, scheme.onSurfaceVariant)
-                    Text("Daarna ${if (then.side == Side.ARRIVE) "ben je er" else then.text().replaceFirstChar { it.lowercase() }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+        TurnCard(state)
         if (car && p != null) { Ahead(state, p); state.offer?.let { OfferCard(it) } }
         val coming = if (p != null && p.onRoute && !p.arrived) state.route.nodes.filter { it.at > p.along } else emptyList()
         if (coming.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).glass(26.dp, Material.MODAL).edge(RoundedCornerShape(26.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -452,6 +436,57 @@ fun BoxScope.NavChrome(ui: Ui, state: NavState) {
     }
 }
 
+/** De volgende afslag, groot bovenaan. */
+@Composable
+fun TurnCard(state: NavState, /** Waar dit stuk eindigt: je bestemming, of de halte als er nog een rit volgt. */ goal: String = state.target.name) {
+    val scheme = MaterialTheme.colorScheme
+    val p = state.progress
+    val foot = state.route.flavour.travel == Travel.FOOT
+    val car = state.car
+    /** Verder weg dan dit toont het scherm nog geen afslag, enkel dat je de weg volgt. */
+    val away = if (foot) 250 else if (car) 2000 else 600
+    val shape = RoundedCornerShape(30.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).glass(30.dp, Material.MODAL).edge(shape).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(accent), contentAlignment = Alignment.Center) {
+                Icon(if (p == null) Glyph.LOCATE else if (!p.onRoute) Glyph.ROUTE else if (p.arrived) Glyph.FLAG else if (p.toNext > away) Glyph.STRAIGHT else glyph(p.next.side), 38.dp, onAccent, 2.3f)
+            }
+            Column(Modifier.weight(1f)) {
+                val far = p != null && p.onRoute && !p.arrived && p.toNext > away
+                when {
+                    state.rerouting -> Big("Nieuwe route", "Even geduld")
+                    p == null -> Big("Positie zoeken", "Naar $goal")
+                    p.arrived -> Big("Je bent er", goal)
+                    !p.onRoute -> Big("Ga naar de route", "${distance(p.offset)} van je vandaan")
+                    far -> Big(distance(p.toNext), if (foot) "Volg het pad" else "Volg de weg")
+                    p.next.side == Side.ARRIVE -> Big(distance(p.toNext), goal)
+                    else -> Big(distance(p.toNext), p.next.text())
+                }
+            }
+        }
+        val then = when {
+            p == null || !p.onRoute || p.arrived || state.rerouting -> null
+            p.toNext > away -> p.next
+            p.after != null && p.after.at - p.next.at < if (car) 400 else 150 -> p.after
+            else -> null
+        }
+        val lanes = p?.takeIf { it.onRoute && !it.arrived && it.toNext < 1200 && !state.rerouting }?.next?.lanes.orEmpty()
+        if (lanes.isNotEmpty()) Row(Modifier.padding(top = 12.dp).semantics { contentDescription = "Rijstroken: neem ${lanes.withIndex().filter { it.value.good }.joinToString(" of ") { "${it.index + 1}" }} van ${lanes.size}, geteld van links" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            lanes.forEach { l -> Box(Modifier.size(38.dp, 40.dp).clip(RoundedCornerShape(10.dp)).background(if (l.good) accent else scheme.onSurface.copy(alpha = .08f)), contentAlignment = Alignment.Center) { Icon(glyph(l.side), 22.dp, if (l.good) onAccent else scheme.onSurfaceVariant.copy(alpha = .6f)) } }
+        }
+        if (!state.sure && p != null && !p.arrived) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Glyph.LOCATE, 16.dp, scheme.onSurfaceVariant); Detail("Je positie is nog bij benadering")
+        }
+        if (then != null) {
+            HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 10.dp), color = scheme.onSurface.copy(alpha = .12f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(glyph(then.side), 20.dp, scheme.onSurfaceVariant)
+                Text("Daarna ${if (then.side == Side.ARRIVE) "ben je er" else then.text().replaceFirstChar { it.lowercase() }}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 /** De eerstvolgende file of melding op je weg. */
 @Composable
 private fun Ahead(state: NavState, p: Progress) {
@@ -484,7 +519,7 @@ private fun OfferCard(offer: Offer) {
 }
 
 @Composable
-private fun Big(title: String, text: String) {
+fun Big(title: String, text: String) {
     Text(title, style = MaterialTheme.typography.displaySmall.copy(fontSize = if (title.length > 9) 24.sp else 34.sp, lineHeight = 38.sp, letterSpacing = (-.8).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
@@ -498,7 +533,7 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun MissingVoice() {
+fun MissingVoice() {
     val context = LocalContext.current
     val shape = RoundedCornerShape(22.dp)
     Row(Modifier.fillMaxWidth().clip(shape).glass(22.dp, Material.MODAL).edge(shape).clickable { Speaker.install(context) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
