@@ -52,7 +52,7 @@ class RouteTest {
         while (m < 1800) { val s = ride.go(ride.guide.route.pointAt(m)); assertFalse(s.lost); m += 5 }
         ride.go(ride.guide.route.points.last())
         val words = ride.said.map { it.second }
-        assertEquals(listOf("Over 100 meter links, Kraanlei.", "Links, Kraanlei.", "Over 100 meter rechts.", "Rechts.", "Volg de weg 1 kilometer.", "Over 200 meter ben je er.", "Je bent er."),
+        assertEquals(listOf("Over 500 meter links, Kraanlei.", "Over 100 meter links, Kraanlei.", "Links, Kraanlei.", "Over 100 meter rechts.", "Rechts.", "Volg de weg 1 kilometer.", "Over 200 meter ben je er.", "Je bent er."),
             words.map { it.replace("Over 150 meter ben", "Over 200 meter ben") })
         // De laatste aankondiging komt op tijd, niet op het kruispunt zelf.
         assertTrue(ride.said.first { it.second == "Links, Kraanlei." }.first in 465..475)
@@ -136,6 +136,23 @@ class RouteTest {
         assertTrue((0..3).map { g.update(at(300.0, 40.0), 8f, 1f, 40_000L + it * 1000).lost }.last())
     }
 
+    @Test fun stemBegintMeteenOokAlIsDePositieOnzeker() {
+        fun say(f: Flavour, at: Double, accuracy: Float) = Guide(simple(f), own = true).update(at(0.0, at), accuracy, 0f, 0).say
+        // Zonder eigen positie vertrekt de app van het begin van de route, met 150 meter onzekerheid.
+        for (f in listOf(Flavour.BIKE_BALANCED, Flavour.CAR_BEST)) { assertEquals("Over 500 meter links, Kraanlei.", say(f, 0.0, 150f)); assertEquals("Over 500 meter links, Kraanlei.", say(f, 0.0, 8f)) }
+        assertEquals("Volg de weg 500 meter.", say(Flavour.FOOT_SHORT, 0.0, 400f))
+        val g = Guide(simple(), own = true)
+        g.update(at(0.0, 0.0), 150f, 0f, 0); repeat(10) { assertNull("geen herhaling", g.update(at(5.0, 3.0), 150f, 0f, it * 1000L).say) }
+        // Met wifi alleen hoor je de afslagen ook. Blijkt gps je nog voor de bocht te zetten, dan komt ze opnieuw.
+        assertEquals("Over 100 meter links, Kraanlei.", g.update(at(0.0, 390.0), 80f, 4f, 60_000).say)
+        assertEquals("Links, Kraanlei.", g.update(at(0.0, 480.0), 80f, 4f, 80_000).say)
+        assertEquals("Over 100 meter links, Kraanlei.", g.update(at(0.0, 395.0), 6f, 4f, 81_000).say)
+        assertEquals("Links, Kraanlei.", g.update(at(0.0, 475.0), 6f, 4f, 90_000).say)
+        // Zat de gok goed, dan hoor je niets dubbel.
+        val h = Guide(simple(), own = true); h.update(at(0.0, 0.0), 150f, 0f, 0); h.update(at(0.0, 490.0), 70f, 4f, 50_000)
+        assertNull(h.update(at(0.0, 492.0), 6f, 4f, 51_000).say)
+    }
+
     @Test fun besteMetingWint() {
         val gps = Fix(2, 8f, 10_000)
         assertFalse("wifi vlak na gps", Fix(0, 30f, 10_500).beats(gps)); assertTrue("gps zweeg te lang", Fix(0, 30f, 15_000).beats(gps))
@@ -147,7 +164,7 @@ class RouteTest {
         val g = Guide(simple()); var said = 0
         for (m in 0..480 step 5) if (g.update(at(0.0, m.toDouble()), 5f, 5f, m * 200L).say != null) said++
         val n = g.named(simple())
-        assertEquals(2, said); assertNull(n.update(at(0.0, 481.0), 5f, 5f, 100_000).say)
+        assertEquals(3, said); assertNull(n.update(at(0.0, 481.0), 5f, 5f, 100_000).say)
     }
 
     @Test fun wieNietOpDeRouteBegintKrijgtGeenHerberekening() {

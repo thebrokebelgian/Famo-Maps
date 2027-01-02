@@ -69,7 +69,7 @@ class NodeTest {
     @Test fun stemTussenKnooppunten() {
         // Afslag op weg naar het eerste knooppunt, op het eerste knooppunt zelf, ertussen, op het laatste en erna.
         val said = ride(4000, listOf(Side.LEFT to 400, Side.RIGHT to 1000, Side.LEFT to 1500, Side.AROUND to 1700, Side.RIGHT to 2200, Side.LEFT to 3000, Side.RIGHT to 3500), listOf("12" to 1000, "04" to 2000, "56" to 3000))
-        assertEquals(listOf("Over 100 meter links.", "Links.", "Volg de weg 600 meter tot knooppunt 12.", "Rij verder naar knooppunt 4.", "Rij verder naar knooppunt 56.", "Dit is je laatste knooppunt.",
+        assertEquals(listOf("Over 400 meter links.", "Over 100 meter links.", "Links.", "Volg de weg 600 meter tot knooppunt 12.", "Rij verder naar knooppunt 4.", "Rij verder naar knooppunt 56.", "Dit is je laatste knooppunt.",
             "Links.", "Over 100 meter rechts.", "Rechts.", "Over 200 meter ben je er.", "Je bent er."), said.map { it.second.replace("Over 150 meter ben", "Over 200 meter ben") })
         assertEquals("vlak voor het knooppunt", listOf(950, 1950), said.filter { "Rij verder" in it.second }.map { it.first })
     }

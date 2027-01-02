@@ -78,7 +78,7 @@ class DriveTest {
         for (m in 0..1000 step 14) go(at(0.0, m.toDouble()), 14f)
         for (m in 0..10_000 step 33) go(at(m.toDouble(), 1000.0), 33f)
         for (m in 0..990 step 12) go(at(10_000.0, 1000.0 + m), 12f)
-        assertEquals(listOf("Over 300 meter neem rechts de oprit, E40 richting Brussel en Aalst.", "Neem rechts de oprit, E40 richting Brussel en Aalst.", "Volg de weg 10 kilometer.", "Over 2 kilometer neem afrit 17, richting Wetteren.",
+        assertEquals(listOf("Over 1 kilometer neem rechts de oprit, E40 richting Brussel en Aalst.", "Over 300 meter neem rechts de oprit, E40 richting Brussel en Aalst.", "Neem rechts de oprit, E40 richting Brussel en Aalst.", "Volg de weg 10 kilometer.", "Over 2 kilometer neem afrit 17, richting Wetteren.",
             "Over 700 meter neem afrit 17, richting Wetteren.", "Neem afrit 17, richting Wetteren.", "Volg de weg 1 kilometer."), said.filter { "Je" !in it && "je" !in it })
         assertEquals("Je bent er.", said.last())
     }

@@ -76,8 +76,8 @@ object Nav {
         state = NavState(route, target, roads = roads)
         launch(context)
     }
-    fun start(context: Context, journey: Journey, target: Place, router: Router, help: TripHelp, seed: Location?) {
-        this.router = router; feed = null; own = true; this.seed = seed; this.help = help
+    fun start(context: Context, journey: Journey, target: Place, router: Router, help: TripHelp, own: Boolean, seed: Location?) {
+        this.router = router; feed = null; this.own = own; this.seed = seed; this.help = help
         val first = TripGuide(journey).begin().trip
         state = NavState(first.now.road(), target, trip = first)
         launch(context)
@@ -138,7 +138,7 @@ class NavService : Service(), LocationListener {
         val known = listOfNotNull(Nav.seed, Locator.last(this, 120_000)).filter { System.currentTimeMillis() - it.time < 120_000 }.maxByOrNull { it.time }
         Nav.seed = null
         // Zonder positie: de route vertrekt van waar je bij het plannen was, dus daar beginnen we.
-        val first = known ?: if (!Nav.own || state.trip != null) null else Location("route").apply { state.route.points[0].let { latitude = it.lat; longitude = it.lon }; accuracy = 150f; time = System.currentTimeMillis() }
+        val first = known ?: if (!Nav.own || state.trip != null && state.trip.phase != Phase.WALK) null else Location("route").apply { state.route.points[0].let { latitude = it.lat; longitude = it.lon }; accuracy = 150f; time = System.currentTimeMillis() }
         // Gaat de eerste keer niet door de keuring: elke echte meting mag ze vervangen.
         if (first != null) use(Location(first).apply { removeSpeed(); removeBearing() })
     }
@@ -241,7 +241,7 @@ class NavService : Service(), LocationListener {
                 watch()
                 say("Nieuwe route.")
                 // Meteen tonen waar je op de nieuwe route zit, niet pas bij de volgende meting.
-                here?.let { l -> guide!!.update(l.point(), if (l.hasAccuracy()) l.accuracy else 20f, 0f, SystemClock.elapsedRealtime()).let { step -> Nav.state = Nav.state?.copy(progress = step.progress) } }
+                here?.let { l -> guide!!.update(l.point(), if (l.hasAccuracy()) l.accuracy else 20f, 0f, SystemClock.elapsedRealtime()).let { step -> Nav.state = Nav.state?.copy(progress = step.progress); step.say?.let(::say) } }
                 // Straatnamen mogen iets later komen: de eerste afslag gaat voor.
                 name(route)
             } catch (_: IOException) { Nav.state = Nav.state?.copy(rerouting = false) }

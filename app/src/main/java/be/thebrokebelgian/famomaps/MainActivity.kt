@@ -330,14 +330,14 @@ class Ui(app: Application) : AndroidViewModel(app) {
     fun startJourney(j: Journey) {
         val to = plan?.to ?: return
         Nav.voice = store.speak
-        val seed = control.location(); val choice = choice
+        val seed = control.location(); val choice = choice; val own = plan?.from == null
         closeJourney(); closePlan(); tab = Tab.MAP
         control.mark(to.at)
         Nav.start(getApplication(), j, to, router, object : TripHelp {
             override suspend fun renew(j: Journey): Journey? = if (boats.owns(j.id) || j.id.isEmpty()) null else try { j.fresh(direct.fill(transit.refresh(j))) } catch (_: org.json.JSONException) { null }
             override suspend fun again(from: Point, time: java.time.Instant, to: Point): Journey? = transit.plan(from, to, time, false, choice).list.firstOrNull { !it.cancelled }?.let { direct.fill(it) }
             override fun side(l: Leg): ExitSide? = exits.side(l.path, l.to.at, l.to.track)
-        }, seed)
+        }, own, seed)
     }
     /** Na "Nieuwe reis" begint de reis met de rit waar je al in zit; die kent de reisplanner onder dat nummer niet. Dan verversen we enkel de rest. */
     private fun Journey.fresh(new: Journey): Journey = if (new.legs.size == legs.size - 1) Journey(id, start, new.end, transfers, legs.take(1) + new.legs) else new

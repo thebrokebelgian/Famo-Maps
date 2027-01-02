@@ -32,7 +32,10 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
 
     fun update(at: Point, accuracy: Float, speed: Float, time: Long, heading: Float? = null): Step {
         val (m, offset) = locate(at)
-        if (accuracy > ROUGH) return rough(m, offset, accuracy, speed)
+        if (accuracy > ROUGH) { vague = true; return rough(m, offset, accuracy, speed) }
+        vague = false
+        // Wat de stem op goed geluk al zei, mag nog eens zodra we wel weten waar je bent, als die afslag nog moet komen.
+        if (guessed.isNotEmpty()) { if (offset < 45) spoken.removeAll(guessed.filter { id -> route.turns.any { it.index == id.substringBefore(' ').toInt() && it.at > m + 15 } }.toSet()); guessed.clear() }
         val margin = max(30.0, accuracy * 1.5).coerceAtMost(75.0)
         val near = offset <= margin
         // Wie een zijstraat inrijdt, is al van de route voor de afstand groot wordt. Je rijrichting verraadt dat vroeger.
@@ -66,17 +69,30 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
      */
     private fun rough(m: Double, offset: Double, accuracy: Float, speed: Float): Step {
         val near = offset <= max(80.0, accuracy * 1.3).coerceAtMost(1500.0)
-        if (near && abs(m - along) > accuracy) along = m
+        // Tot een honderdtal meter onzeker kunnen we wel al meeschuiven met waar je naartoe gaat.
+        if (near && abs(m - along) > accuracy * (if (accuracy <= 100) .5f else 1f)) along = m
         val p = progress(offset, near).copy(arrived = false)
-        return Step(p, if (near && !arrived && !silent(p.next)) first(p) else null, false)
+        if (!near) return Step(p, if (!joined && !own && spoken.add("start")) "Ga naar de route." else null, false)
+        if (arrived) return Step(p, null, false)
+        // Nog vager: dan enkel de eerste aanwijzing. De volgende zouden op de verkeerde plek komen.
+        if (accuracy > 100) return Step(p, if (silent(p.next)) toFirst(p, route.flavour.travel == Travel.FOOT) else if (begun) null else first(p), false)
+        val before = spoken.toSet()
+        val say = speech(p, speed)
+        guessed += (spoken - before).filter { it.endsWith(" nu") || it.endsWith(" vroeg") }
+        return Step(p, say, false)
     }
+    private var vague = false
+    /** Aankondigingen die op een onzekere positie steunden. */
+    private val guessed = HashSet<String>()
+    /** De stem heeft op deze route al iets gezegd over de weg. */
+    private var begun = false
     private fun angle(heading: Float, at: Double) = (heading - route.bearingAt(at) + 540).mod(360.0) - 180
     /** Rijd je een andere kant op dan de route hier, vlak ervoor en vlak erna? */
     private fun turned(heading: Float, at: Double) = listOf(-30.0, 0.0, 30.0).all { abs(angle(heading, (at + it).coerceIn(0.0, route.length))) > 50 }
 
     /** Dezelfde begeleiding voor dezelfde weg, die intussen straatnamen kreeg. Wat al gezegd is, blijft gezegd. */
     fun named(r: Route): Guide = Guide(r, own, end).also { g ->
-        g.along = along; g.joined = joined; g.strays = strays; g.strayedAt = strayedAt; g.arrived = arrived; g.peak = peak; g.spoken += spoken; g.announced = announced
+        g.along = along; g.joined = joined; g.strays = strays; g.strayedAt = strayedAt; g.arrived = arrived; g.peak = peak; g.spoken += spoken; g.guessed += guessed; g.begun = begun; g.vague = vague; g.announced = announced
     }
 
     /** Het laatste knooppunt waar je op [ahead] meter of minder van bent. Liggen er twee dicht bij elkaar, dan tellen ze toch elk apart. */
@@ -130,9 +146,9 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
         }
         val then = p.after?.takeIf { it.side != Side.ARRIVE && !silent(it) && it.at - t.at < if (foot) 25.0 else if (car) max(80.0, v * 9.0) else 60.0 }?.let { ", en dan ${bare(it)}" }.orEmpty()
         return when {
-            p.toNext <= late && spoken.add("$id nu") -> { spoken += "$id vroeg"; t.text() + then + "." }
+            p.toNext <= late && spoken.add("$id nu") -> { begun = true; spoken += "$id vroeg"; t.text() + then + "." }
             // Zo dicht bij de afslag dat de aankondiging zelf zo meteen komt: dan geen dubbele boodschap.
-            p.toNext <= early && p.toNext > late * 1.9 && spoken.add("$id vroeg") -> "Over ${metres(p.toNext)} ${t.text().replaceFirstChar { it.lowercase() }}$then."
+            p.toNext <= early && p.toNext > late * 1.9 && spoken.add("$id vroeg") -> { begun = true; "Over ${metres(p.toNext)} ${t.text().replaceFirstChar { it.lowercase() }}$then." }
             // Op de snelweg wil je ruim op tijd van rijstrook wisselen.
             car && v > 21 && p.toNext in 1600.0..2100.0 && spoken.add("$id ver") -> "Over 2 kilometer ${t.text().replaceFirstChar { it.lowercase() }}."
             else -> first(p)
@@ -143,7 +159,12 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
     private fun first(p: Progress): String? {
         if (!spoken.add("na ${p.next.index}")) return null
         val long = if (route.flavour.travel == Travel.FOOT) 250 else if (car) 1000 else 600
-        return if (p.toNext > long) "Volg de weg ${metres(p.toNext)}." else null
+        val start = !begun
+        begun = true
+        return if (p.toNext > long) "Volg de weg ${metres(p.toNext)}."
+            // Bij de start wil je meteen weten wat er komt, ook als de afslag nog niet vlakbij is.
+            else if (start && p.next.side != Side.ARRIVE && p.toNext > 12) "Over ${metres(p.toNext)} ${p.next.text().replaceFirstChar { it.lowercase() }}."
+            else null
     }
     /** Geen afslag meer voor het eerste knooppunt: hoe ver het nog is, als dat lang genoeg is om te weten. */
     private fun toFirst(p: Progress, foot: Boolean): String? {
@@ -159,7 +180,8 @@ class Guide(val route: Route, /** De route vertrekt van waar je bent. Sta je daa
      * ligt het einde anders even dichtbij en zou je er meteen zijn.
      */
     private fun locate(at: Point): Pair<Double, Double> {
-        val close = nearest(at, along - 60, along + 400, JUMP)
+        // Na een onzekere positie kan je evengoed een heel stuk terug zitten.
+        val close = nearest(at, along - (if (vague) 400 else 60), along + 400, JUMP)
         return if (close.second < 45) close else nearest(at, 0.0, route.length, 0.0)
     }
 
