@@ -345,7 +345,12 @@ fun DeparturesModal(ui: Ui, place: Place, onClose: () -> Unit) {
         when {
             problem != null -> Text(problem!!, color = late)
             all == null -> Busy("Vertrektijden ophalen")
-            all.isEmpty() -> Text("Hier vertrekt de komende uren niets.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            all.isEmpty() -> {
+                val coach = remember(place) { ui.coaches.at(place) }
+                // Flibco geeft zijn uren per seizoen vrij. Daarna weten we het niet: dat is iets anders dan dat er niets rijdt.
+                Text(if (coach.isEmpty()) "Hier vertrekt de komende uren niets." else "De uren voor deze dagen ken ik niet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TimetableLinks(coach)
+            }
             else -> {
                 all.filter { it.trip?.startsWith("boot") == true }.map { it.line }.distinct().forEach { Detail(Boats.note(it, LocalDate.now())) }
                 all.filter { it.trip?.let(Coaches::own) == true }.map { it.line }.distinct().forEach { l -> ui.coaches.note(l)?.let { Detail(it) } }

@@ -458,29 +458,38 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         Turned.COURSE -> if (guiding || moving) (if (tracked) CameraMode.TRACKING_GPS else CameraMode.NONE_GPS) else if (tracked) CameraMode.TRACKING_COMPASS else CameraMode.NONE_COMPASS
         Turned.FREE -> if (tracked) CameraMode.TRACKING else CameraMode.NONE
     }
-    private fun steer(ms: Long, zoom: Double? = null, tilt: Double? = null) { component()?.let { if (ms > 0) it.setCameraMode(mode(), ms, zoom, null, tilt, null) else it.cameraMode = mode() } }
+    /** Waar: wij veranderen de stand zelf. Dan is het volgen niet gestopt, ook al meldt MapLibre dat. */
+    private var switching = false
+    private inline fun quietly(what: () -> Unit) { val old = switching; switching = true; try { what() } finally { switching = old } }
+    private fun steer(ms: Long) = quietly { component()?.let { if (ms > 0) it.setCameraMode(mode(), ms, null, null, null, null) else it.cameraMode = mode() } }
+    /** Draait de kaart naar de nieuwe stand. Centreren blijft zoals het was. */
+    private fun swing() {
+        val here = location()
+        if (tracked && here != null) {
+            // Enkel vanuit "niets volgen" draait MapLibre meteen; van de ene stand naar de andere wacht het op de volgende meting.
+            quietly { component()?.cameraMode = CameraMode.NONE }
+            steer(500)
+            return
+        }
+        val goal = when (turned) { Turned.NORTH -> 0.0; Turned.COURSE -> if (guiding || moving) here?.takeIf { it.hasBearing() }?.bearing?.toDouble() else null; Turned.FREE -> null }
+        quietly { component()?.cameraMode = CameraMode.NONE; if (goal != null) map?.easeCamera(CameraUpdateFactory.bearingTo(goal), 400) }
+        handler.postDelayed({ steer(0) }, 450)
+    }
 
     /** De knop met de N: staat de kaart niet naar het noorden, dan wel; anders naar waar je rijdt of stapt. Centreren doet ze niet. Enkel oproepen als de app je positie mag kennen. */
     fun turn() {
         val m = map ?: return
         turned = if (turned == Turned.NORTH && kotlin.math.abs(bearing) < 1) Turned.COURSE else Turned.NORTH
         if (turned == Turned.COURSE && !located) { located = true; m.style?.takeIf { it.isFullyLoaded }?.let(::locate); watchCourse(); return }
-        steer(500)
-        if (turned == Turned.NORTH) straighten(3) else watchCourse()
-    }
-    /** Zonder positie, of als de stip de kaart niet zelf terugdraait, doen wij het. */
-    private fun straighten(tries: Int) {
-        val m = map ?: return
-        if (turned != Turned.NORTH || tries == 0 || kotlin.math.abs(m.cameraPosition.bearing).let { minOf(it, 360 - it) } < .5) return
-        if (!tracked || tries < 3) m.easeCamera(CameraUpdateFactory.bearingTo(0.0), 400)
-        handler.postDelayed({ straighten(tries - 1) }, 900)
+        swing()
+        watchCourse()
     }
     private val course = Runnable { watchCourse() }
     private fun watchCourse() {
         handler.removeCallbacks(course)
         if (turned != Turned.COURSE || guiding) return
         val l = location(); val now = l != null && l.hasBearing() && System.currentTimeMillis() - l.time < 10_000 && l.speed > (if (moving) .8f else 1.6f)
-        if (now != moving) { moving = now; steer(500) }
+        if (now != moving) { moving = now; swing() }
         handler.postDelayed(course, 2000)
     }
     fun centre(): Point? = map?.cameraPosition?.target?.point()
@@ -695,6 +704,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
 
     private val tracking = object : OnCameraTrackingChangedListener {
         override fun onCameraTrackingDismissed() {
+            if (switching) return
             following = false; centred = false
             // Je schoof de kaart weg, maar ze blijft wel meedraaien als je dat koos.
             handler.post { if (!tracked && turned == Turned.COURSE) steer(0) }
