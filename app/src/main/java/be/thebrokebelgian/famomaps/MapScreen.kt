@@ -449,6 +449,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         jumpUntil = System.currentTimeMillis() + 950
         map?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).build()), 900)
     }
+    fun cameraMode() = component()?.cameraMode
     private val tracked: Boolean get() = if (guiding) centred else following
     private fun component() = map?.locationComponent?.takeIf { located && it.isLocationComponentActivated }
     /** Ga je vooruit, dan telt de richting waarin je beweegt. Sta je stil, dan kent gps geen richting en telt het kompas. */

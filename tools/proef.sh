@@ -34,10 +34,27 @@ beeld() { adb shell am force-stop $P; printf '%s' "<?xml version='1.0' encoding=
 A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'; F='<boolean name="fietslaag" value="true" /><string name="fietsdelen">VELO</string>'
 ronde() { beeld "$@"; n=$((n+1)); [ -n "$(adb shell pidof $P)" ] || { weg=$((weg+1)); echo "WEG: $1"; adb logcat -b crash -d | tail -30 | cut -c1-200; adb logcat -b events -d | grep famomaps | grep -E "am_|wm_finish|wm_destroy" | tail -14 | cut -c1-200; adb logcat -b main,system -d | grep -iE "famomaps|lowmemory|lmkd|ActivityManager|libc " | grep -v SearchTarget | tail -25 | cut -c1-220; }; adb logcat -b crash -c; adb logcat -b events -c; }
 n=0; weg=0
-B='<boolean name="ovlaag" value="true" /><string name="ovdelen">BUS,BOAT</string><boolean name="veren" value="true" />'
-W=40
-ronde a-opwarmen "50.8352;4.3345;15.5" "$B"
-ronde b-midi "50.8352;4.3345;15.5" "$B"
-ronde c-antwerpen "51.2205;4.4080;13.3" "$B"
-ronde d-zaventem "50.8990;4.4820;14.5" "$B"
-echo "starts: $n, weg: $weg"
+doe() { adb shell am broadcast -a famo.proef --es doe "$1" --es naam "$2" >/dev/null; sleep 5; adb logcat -d -s FamoWaak | tail -1 | cut -c40-220; }
+adb shell settings put secure location_mode 3; adb emu geo fix 4.4400 51.2050 10 8 >/dev/null
+W=35
+beeld a-kaart "51.215;4.43;14" ''
+adb emu geo fix 4.4400 51.2050 10 8 >/dev/null
+W=4
+doe niets begin
+tik "Centreren op mijn locatie"; sleep 6; adb emu geo fix 4.4401 51.2051 10 8 >/dev/null; doe niets centreren
+doe draai draaien; foto b-gedraaid
+adb emu geo fix 4.4420 51.2062 10 8 >/dev/null; sleep 4; doe niets volgt-nog
+tik "Noorden boven"; doe niets knop-N; foto c-noord
+tik "Rijrichting boven"; doe niets knop-richting; foto d-richting
+doe schuif schuiven
+tik "Noorden boven"; doe niets N-weggeschoven
+doe draai los-draaien
+tik "Noorden boven"; doe niets N-terug
+doe nav navigatie; sleep 6; doe niets nav-rijrichting; foto e-nav
+doe draai nav-draaien; foto f-nav-gedraaid
+tik "Noorden boven"; doe niets nav-noord; foto g-nav-noord
+tik "Rijrichting boven"; doe niets nav-richting
+doe schuif nav-schuiven
+tik "Centreren op mijn locatie"; doe niets nav-centreren
+doe stop gestopt; sleep 2; doe niets na-stop
+echo "leeft: $(adb shell pidof $P)"; adb logcat -b crash -d | tail -20
