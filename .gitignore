@@ -6,6 +6,8 @@
 *.iml
 *.jks
 *.keystore
+*.p12
+*.whl
 !/app/debug.keystore
 *.csv
 *.xlsx

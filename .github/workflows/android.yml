@@ -175,10 +175,30 @@ jobs:
         with:
           gradle-version: '9.3.0'
       - run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: APK tekenen met de geheime sleutel
+        # Zonder het secret TEKENSLEUTEL (ook bij pull requests van buitenaf) blijft het bij de debug-APK met de openbare sleutel.
+        env:
+          TEKENSLEUTEL: ${{ secrets.TEKENSLEUTEL }}
+        run: |
+          mkdir uit
+          if [ -z "$TEKENSLEUTEL" ]; then
+            echo "::warning::Het secret TEKENSLEUTEL ontbreekt: deze APK is een debug-build met de openbare sleutel, niet geschikt als uitgave."
+            cp app/build/outputs/apk/debug/app-debug.apk uit/FamoMaps.apk
+            echo "Debug-build met de openbare testsleutel, niet geschikt als uitgave." > uit/sleutel.txt
+            exit 0
+          fi
+          export FAMO_SLEUTEL="$RUNNER_TEMP/famomaps.p12"
+          trap 'rm -f "$FAMO_SLEUTEL"' EXIT
+          printf '%s' "$TEKENSLEUTEL" | tr -d '[:space:]' | base64 -d > "$FAMO_SLEUTEL"
+          gradle :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk uit/FamoMaps.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs uit/FamoMaps.apk | tee "$RUNNER_TEMP/handtekening.txt"
+          grep -q 100d8bcf35fe1532751a18244d8e0fd40d4809c57bb23dada957ca84bc75cd13 "$RUNNER_TEMP/handtekening.txt" || { echo "::error::Het secret TEKENSLEUTEL bevat een andere sleutel dan die van Famo Maps."; exit 1; }
+          echo "Release-build, getekend met de sleutel van Famo Maps." > uit/sleutel.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: FamoMaps-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FamoMaps
+          path: uit
   uitgave:
     # Testversie als release: de APK is dan rechtstreeks op de telefoon te openen, zonder zip.
     if: github.event_name == 'push'
@@ -192,7 +212,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
       - run: |
-          mv FamoMaps-debug/app-debug.apk FamoMaps.apk
+          mv FamoMaps/FamoMaps.apk FamoMaps.apk
           gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Testversie" --notes ""
           gh release upload test FamoMaps.apk knopen/knopen.bin knopen/knopen.pmtiles ov/ov.pmtiles uitstap/uitstap.json uitstap/lez.json --clobber
-          gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren."
+          gh release edit test --notes "Gebouwd uit $GITHUB_REF_NAME ($GITHUB_SHA). Open FamoMaps.apk op je telefoon om te installeren. $(cat FamoMaps/sleutel.txt)"

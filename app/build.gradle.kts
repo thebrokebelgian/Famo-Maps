@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// De geheime sleutel voor uitgaven staat enkel bij GitHub (secret TEKENSLEUTEL) en bij de maker, nooit in deze repo.
+// Wie het bestand heeft, heeft de sleutel: het wachtwoord hoort enkel bij het formaat en beschermt niets.
+val sleutel = System.getenv("FAMO_SLEUTEL")?.takeIf { it.isNotBlank() }
 android {
     namespace = "be.thebrokebelgian.famomaps"
     compileSdk = 36
@@ -10,13 +13,23 @@ android {
         applicationId = "be.thebrokebelgian.famomaps"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.0"
+        versionCode = 34
+        versionName = "1.0.1"
         // De x86-varianten zijn enkel nuttig voor een emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emulator")) listOf("x86_64") else emptyList() }
     }
-    // Vaste debug-sleutel: elke nieuwe APK kan over de vorige geïnstalleerd worden, met behoud van gegevens.
-    signingConfigs { getByName("debug") { storeFile = file("debug.keystore") } }
+    // De debug-sleutel is openbaar en dient enkel om zelf te bouwen. Uitgaven krijgen de geheime sleutel; zonder die sleutel blijft de release-APK ongetekend.
+    signingConfigs {
+        getByName("debug") { storeFile = file("debug.keystore") }
+        if (sleutel != null) create("uitgave") {
+            storeFile = file(sleutel)
+            storeType = "PKCS12"
+            storePassword = "famomaps"
+            keyAlias = "famomaps"
+            keyPassword = "famomaps"
+        }
+    }
+    buildTypes { release { signingConfig = signingConfigs.findByName("uitgave") } }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -62,7 +62,7 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 
 GitHub Actions doet dit bij elke push en zet de APK bij **Releases → Testversie**. Zonder die bestanden bouwt en werkt de app ook, maar zonder knooppunten en OV-laag. Voor een emulator: `gradle -Pemulator :app:assembleDebug`.
 
-Alle builds gebruiken dezelfde debug-sleutel, zodat een nieuwe versie over de oude geïnstalleerd kan worden.
+Uitgaven zijn release-builds, getekend met een geheime sleutel die als secret `TEKENSLEUTEL` bij GitHub staat (een PKCS12-bestand in base64). Zonder dat secret zet GitHub een debug-build klaar met de openbare `app/debug.keystore`; die is enkel om te testen. Een APK met de ene sleutel gaat niet over een APK met de andere: verwijder de app dan eerst. SHA-256 van het certificaat van de uitgaven: `100d8bcf35fe1532751a18244d8e0fd40d4809c57bb23dada957ca84bc75cd13`.
 
 ## Licentie
 Apache 2.0, zie `LICENSE`. Code van derden: `third_party`.
