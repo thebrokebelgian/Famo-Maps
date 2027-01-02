@@ -31,15 +31,15 @@ for t in sys.argv[1:]:
 beeld() { adb shell am force-stop $P; printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"beeld\">$2</string>$3</map>" > /tmp/famo.xml
   adb push /tmp/famo.xml /data/local/tmp/famo.xml >/dev/null; adb shell chmod 644 /data/local/tmp/famo.xml; adb shell "run-as $P sh -c 'mkdir -p shared_prefs; cat /data/local/tmp/famo.xml > shared_prefs/famo.xml'"
   adb shell am start -W -n $P/.MainActivity >/dev/null; sleep ${W:-28}; foto $1; echo "$1 $(date +%T) leeft: $(adb shell pidof $P)"; }
-A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'
-echo "crash voor start"; adb logcat -b crash -d | tail -3
-ronde() { beeld "$@"; [ -n "$(adb shell pidof $P)" ] || { echo "WEG: $1"; adb logcat -b crash -d | tail -45 | cut -c1-200; adb logcat -b events -d | grep -E "famomaps" | grep -E "am_(crash|kill|proc_died|proc_start|finish|anr)|wm_(finish|destroy)" | tail -8 | cut -c1-220; adb logcat -b crash -c; adb logcat -b events -c; }; }
-W=32
-ronde a-gewoon "51.215;4.43;12.2" ''
-ronde b-antwerpen "51.215;4.43;12.2" "$A"
-ronde c-treinen "51.18;4.30;11.3" "$T"
-ronde d-utrecht "52.075;5.09;12.5" "$A"
-ronde e-ruhr "51.45;7.0;9.3" "$A"
-ronde f-gewoon "51.0;4.0;9.0" ''
-ronde g-straat "51.205;4.43;14.5" "$A"
-ronde h-alles "51.05;4.35;9.3" "$A$T"
+A='<boolean name="autolaag" value="true" />'; T='<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'; F='<boolean name="fietslaag" value="true" /><string name="fietsdelen">VELO</string>'
+ronde() { beeld "$@"; n=$((n+1)); [ -n "$(adb shell pidof $P)" ] || { weg=$((weg+1)); echo "WEG: $1"; adb logcat -b crash -d | tail -30 | cut -c1-200; adb logcat -b events -d | grep famomaps | grep -E "am_|wm_finish|wm_destroy" | tail -14 | cut -c1-200; adb logcat -b main,system -d | grep -iE "famomaps|lowmemory|lmkd|ActivityManager|libc " | grep -v SearchTarget | tail -25 | cut -c1-220; }; adb logcat -b crash -c; adb logcat -b events -c; }
+n=0; weg=0
+W=20
+ronde a-brussel "50.847;4.355;13.6" "$F"
+ronde b-brussel-ver "50.85;4.40;11.0" "$F"
+ronde c-rijsel "50.637;3.065;13.5" "$F"
+ronde d-alles "51.05;4.35;9.3" "$A$T$F"
+foto() { :; }
+W=9
+for r in 1 2 3 4; do ronde auto$r "51.215;4.43;12.2" "$A"; ronde trein$r "51.18;4.30;11.3" "$T"; ronde ruhr$r "51.45;7.0;9.3" "$A"; ronde utrecht$r "52.075;5.09;12.5" "$A$T$F"; ronde parijs$r "48.86;2.35;12.5" "$T$F"; done
+echo "starts: $n, weg: $weg"; adb shell dumpsys meminfo $P | grep -E "TOTAL|Java Heap|Native Heap" | head -4
