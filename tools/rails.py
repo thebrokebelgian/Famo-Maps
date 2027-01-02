@@ -72,10 +72,13 @@ def pack(nodes, edges):
 
 def read(paths):
     import osmium
-    for path in paths:
-        for w in osmium.FileProcessor(path).with_locations():
-            if not w.is_way() or w.tags.get("railway") not in ("rail", "light_rail") or w.tags.get("service") in SKIP_SERVICE or w.tags.get("usage") in SKIP_USAGE: continue
-            yield [(n.ref, (round(n.lat * 1e5), round(n.lon * 1e5))) for n in w.nodes if n.location.valid()]
+    ways = []
+    class Lines(osmium.SimpleHandler):
+        def way(self, w):
+            if w.tags.get("railway") not in ("rail", "light_rail") or w.tags.get("service") in SKIP_SERVICE or w.tags.get("usage") in SKIP_USAGE: return
+            ways.append([(n.ref, (round(n.lat * 1e5), round(n.lon * 1e5))) for n in w.nodes if n.location.valid()])
+    for path in paths: Lines().apply_file(path, locations=True)
+    return ways
 
 def test():
     line = [(i, (5100000 + i * 100, 400000)) for i in range(101)]; branch = [(50, line[50][1])] + [(200 + i, (5105000 + i * 90, 400000 + i * 40)) for i in range(1, 60)]

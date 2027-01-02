@@ -160,13 +160,14 @@ def main():
     roads = Roads()
     for path in [a for a in sys.argv[2:] if not a.startswith("--")]:
         nl = "netherlands" in path
-        for w in osmium.FileProcessor(path).with_locations():
-            if not w.is_way(): continue
-            t = dict(w.tags); rank = RANK.get(t.get("highway"))
-            if rank is None or t.get("junction") in ("roundabout", "circular"): continue
-            n = [(x.ref, (x.lat, x.lon)) for x in w.nodes if x.location.valid()]; one = t.get("oneway") in ("yes", "1", "true") or rank in (0, 4) and t.get("oneway") != "no"
-            if t.get("oneway") == "-1": n.reverse(); one = True
-            roads.add(n, rank, speed(t, rank, nl), one)
+        class Lines(osmium.SimpleHandler):
+            def way(self, w):
+                t = {x.k: x.v for x in w.tags}; rank = RANK.get(t.get("highway"))
+                if rank is None or t.get("junction") in ("roundabout", "circular"): return
+                n = [(x.ref, (x.lat, x.lon)) for x in w.nodes if x.location.valid()]; one = t.get("oneway") in ("yes", "1", "true") or rank in (0, 4) and t.get("oneway") != "no"
+                if t.get("oneway") == "-1": n.reverse(); one = True
+                roads.add(n, rank, speed(t, rank, nl), one)
+        Lines().apply_file(path, locations=True)
     all_ = list(pieces(roads, sites)); fl = sum(1 for p in all_ if max(p[0]) < 100000)
     print(f"{len(sites)} meetpunten ({len(sites) - north} in Vlaanderen), {len(all_)} op een weg gelegd, waarvan {fl} in Vlaanderen; {sum(len(p[3]) for p in all_)} punten")
     if len(all_) < 8000: sys.exit("Te weinig stukken weg")
