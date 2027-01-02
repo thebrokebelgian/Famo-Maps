@@ -5,24 +5,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Geofabrik is soms heel traag, en Duitsland en Frankrijk zijn elk bijna 5 GB. Haalt hij geen 4 MB per seconde, dan proberen we de spiegel van OSM Frankrijk.
-haal() {
-    local geofabrik="https://download.geofabrik.de/europe/$1-latest.osm.pbf" spiegel="https://download.openstreetmap.fr/extracts/europe/$1-latest.osm.pbf"
-    curl -fsSL --retry 0 --speed-limit 4000000 --speed-time 60 -o "$2" "$geofabrik" && return
-    echo "Geofabrik is traag of onbereikbaar, nu de spiegel"
-    local datum; datum=$(curl -fsSIL --retry 1 "$spiegel" | tr -d '\r' | sed -n 's/^last-modified: //Ip' | tail -1)
-    if [ -n "$datum" ] && [ "$(date -d "$datum" +%s)" -gt "$(date -d '45 days ago' +%s)" ]; then
-        curl -fsSL --retry 0 --speed-limit 1000000 --speed-time 120 -o "$2" "$spiegel" && return
-    else echo "De spiegel is te oud of onbereikbaar: ${datum:-geen datum}"; fi
-    curl -fsSL --retry 3 -o "$2" "$geofabrik"
-}
-mkdir -p "$work/sporen"
+. tools/haal.sh
+# Elk land dat klaar is, blijft staan: loopt het halverwege mis, dan gaat de volgende poging daar verder.
+deel=sporen-deel
+mkdir -p "$deel"
+find "$deel" -name '*.pbf' -mtime +2 -delete
 for land in belgium netherlands luxembourg germany france switzerland austria czech-republic italy; do
+    if [ -s "$deel/$land.pbf" ]; then echo "== $land is er al"; continue; fi
     echo "== $land $(date +%H:%M)"
     haal "$land" "$work/land.pbf"
-    osmium tags-filter --no-progress -O -o "$work/sporen/$land.pbf" "$work/land.pbf" w/railway=rail,light_rail,narrow_gauge nwr/railway=platform,platform_edge,station,halt nwr/public_transport=platform n/public_transport=stop_position n/railway=stop
-    osmium tags-filter --no-progress -O -o "$work/sporen/lez-$land.pbf" "$work/land.pbf" wr/boundary=low_emission_zone
+    osmium tags-filter --no-progress -O -o "$work/$land.pbf" "$work/land.pbf" w/railway=rail,light_rail,narrow_gauge nwr/railway=platform,platform_edge,station,halt nwr/public_transport=platform n/public_transport=stop_position n/railway=stop
+    osmium tags-filter --no-progress -O -o "$work/lez-$land.pbf" "$work/land.pbf" wr/boundary=low_emission_zone
     rm "$work/land.pbf"
+    mv "$work/lez-$land.pbf" "$deel/"; mv "$work/$land.pbf" "$deel/"
 done
-rm -rf sporen; mv "$work/sporen" sporen
+rm -rf sporen; mv "$deel" sporen
 ls -l sporen
