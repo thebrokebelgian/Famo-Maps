@@ -81,6 +81,9 @@ class Ui(app: Application) : AndroidViewModel(app) {
     var relief by mutableStateOf(store.relief); private set
     fun pickCycle(v: Pick<Cycle>) { cycle = v; store.cycle = v; velo.show(Cycle.VELO in v.shown) }
     fun pickOv(v: Pick<Ov>) { ov = v; store.ov = v; tracker.show(Ov.TRAIN in v.shown) }
+    var auto by mutableStateOf(store.auto); private set
+    fun pickAuto(v: Pick<Auto>) { auto = v; store.auto = v; flow.show(v.on) }
+    val flow by lazy { FlowLayer(viewModelScope, control, roads, auto.on, ::say) }
     var spots by mutableStateOf(store.spots); private set
     /** Achter het stuur leiden zaken af: daar staan ze uit, tot je ze zelf weer aanzet. */
     private var quiet by mutableStateOf(false)
@@ -178,14 +181,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
         val keys = Flavour.of(Travel.CAR)
         plan = plan?.copy(offline = true)
         try {
-            var all = router.drive(from, to)
-            plan = plan?.copy(routes = keys.zip(all).toMap())
-            drawPlan()
-            var live = roads.on(all)
-            val shut = all.zip(live).flatMap { (r, s) -> s?.spots.orEmpty().filter { it.kind == Hazard.CLOSED }.map { r.pointAt((it.from + it.to) / 2) } }
-            if (shut.isNotEmpty()) try { all = router.drive(from, to, null, shut); live = roads.on(all) } catch (_: IOException) { }
+            val ranked = roads.plan(router, from, to) { first -> plan = plan?.copy(routes = keys.zip(first).toMap()); drawPlan() }
             val picked = plan?.let { it.routes[it.chosen] }.takeIf { plan?.chosen != Flavour.CAR_BEST }
-            val ranked = all.zip(live).sortedBy { (r, s) -> r.seconds + (s?.delay() ?: 0) }
             plan = plan?.copy(routes = keys.zip(ranked.map { it.first }).toMap(), roads = keys.zip(ranked.map { it.second }).mapNotNull { (k, s) -> s?.let { k to it } }.toMap(),
                 chosen = ranked.indexOfFirst { it.first === picked }.let { if (it < 0) Flavour.CAR_BEST else keys[it] }, busy = false)
             drawPlan()
@@ -377,6 +374,7 @@ class Ui(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { tileStore.trim(Tiles.CACHE_BYTES) }
         // Tot versie 1.0 toonde een venster de pagina van Google. De cookies die dat achterliet, ruimen we op.
         viewModelScope.launch(Dispatchers.IO) { store.forgetGoogle(); listOf("app_webview", "cache/WebView").forEach { java.io.File(app.dataDir, it).deleteRecursively() } }
+        viewModelScope.launch(Dispatchers.Default) { Rails.load(app) }
         viewModelScope.launch { exits = withContext(Dispatchers.IO) { Exits.load(app) } }
         viewModelScope.launch { control.piers = withContext(Dispatchers.IO) { boats.piers } }
         measure()

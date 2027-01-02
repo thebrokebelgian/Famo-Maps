@@ -91,10 +91,11 @@ fun FamoApp(ui: Ui) {
     LaunchedEffect(ui.selected) { if (ui.selected != null) { focus.clearFocus(); searching = false } }
     // Bij het plannen van een fietsroute staan de knooppunten er vanzelf bij, om op te tikken.
     val nodes = ui.plan?.travel == Travel.BIKE || Nav.state?.route?.nodes?.isNotEmpty() == true
-    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.venues.shown, ui.depth)
+    val look = Look(dark, ui.base, if (nodes) ui.cycle.shown + Cycle.NODES else ui.cycle.shown, ui.ov.shown, ui.relief, ui.venues.shown, ui.depth, ui.auto.shown)
     LaunchedEffect(look) { ui.control.show(look) }
 
     if (ui.tracker.busy && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.tracker.tick(); delay(1000) } }
+    if (ui.auto.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.flow.tick(); delay(1500) } }
     if (ui.velo.on && ui.tab == Tab.MAP) WhileVisible(Unit) { while (true) { ui.velo.tick(); delay(2000) } }
 
     CompositionLocalProvider(LocalOverlay provides overlay) {
@@ -402,6 +403,11 @@ fun LayersSheet(ui: Ui, onClose: () -> Unit) {
             }
             if (Cycle.VELO in ui.cycle.shown) VeloLegend()
         }
+        ToggleRow("Auto", ui.auto.on, "Files en meldingen, live", framed = false, leading = { LayerIcon(Glyph.CAR, Color(0xFF000000 or Traffic.Flow.JAM.color.toLong())) }) { ui.pickAuto(ui.auto.turn(it, Auto.entries)) }
+        if (ui.auto.on) {
+            Parts(Auto.entries, ui.auto.shown, { it.label }, { if (it == Auto.FLOW) Color(0xFF000000 or Traffic.Flow.JAM.color.toLong()) else Color(0xFFB45309) }) { ui.pickAuto(ui.auto.flip(it)) }
+            if (Auto.FLOW in ui.auto.shown) FlowLegend()
+        }
         ToggleRow("Openbaar vervoer", ui.ov.on, "Lijnen, haltes en rijdende treinen", framed = false, leading = { LayerIcon(Glyph.TRAM, tint(MapStyle.ovColor(Ov.TRAM, night))) }) { ui.pickOv(ui.ov.turn(it, Ov.LINES + Ov.BOAT)) }
         if (ui.ov.on) {
             Ov.entries.chunked(2).forEach { row -> Parts(row, ui.ov.shown, { it.label }, { tint(MapStyle.ovColor(it, night)) }) { ui.pickOv(ui.ov.flip(it)) } }
@@ -539,7 +545,7 @@ private fun Settings(ui: Ui) {
         SectionTitle("Over")
         GlassCard {
             Text("Famo Maps ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met de treinlaag aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Voor updates kijkt de app twee keer per dag op GitHub; die ziet enkel je IP-adres en je versie. Zijn er geen uren bekend, dan kan je ze laten opzoeken: je browser opent dan Qwant met de naam en straat van die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Spreek je een bestemming in, dan verwerkt de spraakdienst van je telefoon dat, meestal die van Google. Het live verkeer haalt de app op voor heel Vlaanderen, dus daar ziet niemand je route.")
+            Detail("Je locatie en bewaarde plekken blijven op dit toestel. Zoeken stuurt je zoektekst en een afgeronde positie naar Transitous. Bij openbaar vervoer krijgt Transitous ook je vertrek en aankomst, en iRail de NMBS-stations uit je reis of rond de treinen die je bekijkt. Voor De Lijn, TEC, Nederland, SNCF en Rijsel haalt de app telkens het volledige live bestand op, zodat die niet zien welke rit je bekijkt. Met de treinlaag aan ziet Transitous ook welk stuk kaart je bekijkt. Tik je een zaak aan, dan krijgt Nominatim van OpenStreetMap haar naam en plek voor de openingsuren. Voor updates kijkt de app twee keer per dag op GitHub; die ziet enkel je IP-adres en je versie. Zijn er geen uren bekend, dan kan je ze laten opzoeken: je browser opent dan Qwant met de naam en straat van die zaak. Routes buiten je gedownloade streken worden berekend door brouter.de, dat dan vertrek en aankomst ziet. Autoroutes berekent de Valhalla-server van FOSSGIS. Spreek je een bestemming in, dan verwerkt de spraakdienst van je telefoon dat, meestal die van Google. Het live verkeer haalt de app op voor heel Vlaanderen of Nederland, en in Duitsland per snelweg, dus daar ziet niemand je route.")
             FormButton("Bronnen en licenties", Modifier.fillMaxWidth()) { overlay.show { SourcesModal(overlay::close) } }
         }
     }
@@ -563,6 +569,8 @@ private fun SourcesModal(onClose: () -> Unit) {
             Triple("BRouter", "Fiets- en wandelroutes, MIT", "https://brouter.de"),
             Triple("Valhalla en FOSSGIS", "Autoroutes, MIT", "https://valhalla.openstreetmap.de"),
             Triple("Vlaams Verkeerscentrum en Agentschap Wegen en Verkeer", "Live meldingen en gemeten snelheden, open data", "https://www.verkeerscentrum.be"),
+            Triple("NDW en Rijkswaterstaat", "Live meldingen en gemeten snelheden in Nederland, open data", "https://opendata.ndw.nu"),
+            Triple("Autobahn GmbH", "Live files op de Duitse snelwegen", "https://www.autobahn.de"),
             Triple("Terrain Tiles", "Hoogtegegevens: Mapzen, SRTM, EU-DEM en andere", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"),
             Triple("Digitaal Vlaanderen", "Luchtfoto's Vlaanderen en Brussel", "https://www.vlaanderen.be/digitaal-vlaanderen"),
             Triple("Service public de Wallonie", "Luchtfoto's Wallonië", "https://geoportail.wallonie.be"),

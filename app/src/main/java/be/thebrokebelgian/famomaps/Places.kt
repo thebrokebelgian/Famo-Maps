@@ -150,6 +150,9 @@ class Store(context: Context) {
                 .let { if (prefs.getBoolean("veren", false)) it else Pick(it.on, it.parts.ifEmpty { Ov.LINES.toSet() } + Ov.BOAT) }
         }
         set(v) = prefs.edit().putBoolean("ovlaag", v.on).putString("ovdelen", text(v.parts)).putBoolean("veren", true).remove("spoorlaag").remove("spoordelen").remove("treinen").apply()
+    var auto: Pick<Auto>
+        get() = Pick(prefs.getBoolean("autolaag", false), parts<Auto>("autodelen") ?: Auto.entries.toSet())
+        set(v) = prefs.edit().putBoolean("autolaag", v.on).putString("autodelen", text(v.parts)).apply()
     var spots: Pick<Venue>
         get() = Pick(prefs.getBoolean("zaken", false), parts<Venue>("zaakdelen") ?: Venue.entries.toSet())
         set(v) = prefs.edit().putBoolean("zaken", v.on).putString("zaakdelen", text(v.parts)).apply()

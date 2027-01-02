@@ -37,14 +37,28 @@ class RoadState(val jams: List<Jam>, val spots: List<Notice>, val measured: Doub
     companion object { val NONE = RoadState(emptyList(), emptyList(), 0.0) }
 }
 
-/** Live verkeer in Vlaanderen uit open gegevens: meldingen van het Verkeerscentrum en snelheden van de meetlussen. Zonder Android, dus te testen. */
+/** Live verkeer uit open gegevens: in Vlaanderen en Nederland meldingen en gemeten snelheden, op de Duitse snelwegen de files zelf. Zonder Android, dus te testen. */
 object Traffic {
     const val REPORTS = "https://www.verkeerscentrum.be/uitwisseling/datex2v3"
     const val LOOPS = "http://miv.opendata.belfla.be/miv/configuratie/xml"
     const val SPEEDS = "http://miv.opendata.belfla.be/miv/verkeersdata"
-    private val FLANDERS = Box(50.67, 2.53, 51.52, 5.93)
+    private const val NDW = "https://opendata.ndw.nu"
+    const val DUTCH_REPORTS = "$NDW/actueel_beeld.xml.gz"
+    const val DUTCH_SPEEDS = "$NDW/snelheden_en_intensiteiten_meetgegevens.xml.gz"
+    fun german(road: String, what: String) = "https://verkehr.autobahn.de/o/autobahn/$road/services/$what"
+    val FLANDERS = Box(50.67, 2.53, 51.52, 5.93)
+    /** Grove grens van Nederland, in breedte en lengte. Een rechthoek zou half Vlaanderen meenemen. */
+    private val DUTCH = listOf(51.37, 3.3, 51.22, 3.45, 51.2, 3.85, 51.34, 4.23, 51.42, 4.42, 51.47, 4.8, 51.42, 5.05, 51.26, 5.22, 51.25, 5.5, 51.15, 5.75, 50.97, 5.75, 50.83, 5.63, 50.74, 5.7, 50.74, 6.05, 51.05, 5.95, 51.2, 6.1, 51.5, 6.25, 51.85, 6.0, 51.9, 6.75, 52.3, 7.08,
+        52.55, 6.7, 52.7, 7.07, 53.25, 7.25, 53.6, 7.2, 53.6, 4.5, 51.9, 3.2).chunked(2).map { Point(it[0], it[1]) }
+    fun dutch(p: Point): Boolean {
+        var inside = false; var j = DUTCH.lastIndex
+        for (i in DUTCH.indices) { val a = DUTCH[i]; val b = DUTCH[j]; if ((a.lat > p.lat) != (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) inside = !inside; j = i }
+        return inside
+    }
+    val GERMANY = Box(47.27, 5.86, 55.06, 15.05)
 
-    fun covers(r: Route): Boolean = r.box.let { it.south < FLANDERS.north && it.north > FLANDERS.south && it.west < FLANDERS.east && it.east > FLANDERS.west }
+    /** Of de route ergens door dit gebied komt. De omtrek van de hele route zegt te weinig: Oostende naar Luik raakt Nederland niet. */
+    fun through(r: Route, b: Box): Boolean = r.box.let { it.south < b.north && it.north > b.south && it.west < b.east && it.east > b.west } && r.points.any { it.lat in b.south..b.north && it.lon in b.west..b.east }
 
     /** Loopt door de XML. Namen komen zonder voorvoegsel binnen. */
     private abstract class Reader : DefaultHandler() {
@@ -59,21 +73,25 @@ object Traffic {
 
     // Meldingen
 
-    fun reports(input: InputStream): List<Report> {
+    /** [dutch]: Nederland zet er ook verwachte files bij, soms maanden vooruit. Dat is geen live verkeer. */
+    fun reports(input: InputStream, now: Instant = Instant.now(), dutch: Boolean = false): List<Report> {
         val out = ArrayList<Report>()
         read(input, object : Reader() {
             var type = ""; var manage = ""; var flow = ""; var since: Instant? = null; var until: Instant? = null; var active = true
-            var lat: Double? = null
+            var lat: Double? = null; var sure = true; var start: Instant? = null; val windows = ArrayList<Pair<Instant?, Instant?>>()
             val lines = ArrayList<List<Point>>()
             override fun open(name: String, a: Attributes) {
                 if (name != "situationRecord") return
                 type = (0 until a.length).firstOrNull { a.getQName(it).substringAfter(':') == "type" }?.let { a.getValue(it).substringAfter(':') }.orEmpty()
-                manage = ""; flow = ""; since = null; until = null; active = true; lat = null; lines.clear()
+                manage = ""; flow = ""; since = null; until = null; active = true; lat = null; lines.clear(); sure = true; start = null; windows.clear()
             }
             override fun close(name: String, value: String) {
                 when (name) {
                     "overallStartTime" -> since = time(value)
                     "overallEndTime" -> until = time(value)
+                    "probabilityOfOccurrence" -> sure = value == "certain"
+                    "startOfPeriod" -> start = time(value)
+                    "endOfPeriod" -> windows += start to time(value)
                     "validityStatus" -> active = value != "suspended"
                     "roadOrCarriagewayOrLaneManagementType" -> manage = value
                     "trafficFlowCharacteristics", "abnormalTrafficType" -> flow += " $value"
@@ -89,6 +107,9 @@ object Traffic {
                             type.endsWith("Works") -> Hazard.WORKS
                             else -> null
                         }
+                        // Werk dat enkel op sommige nachten gebeurt, telt enkel op die nachten.
+                        if (windows.isNotEmpty() && windows.none { (a, b) -> (a == null || a <= now) && (b == null || b > now) }) active = false
+                        if (dutch && type == "AbnormalTraffic" && !sure) active = false
                         if (kind != null && active && lines.isNotEmpty()) out += Report(kind, lines.toList(), since, until)
                     }
                 }
@@ -172,6 +193,101 @@ object Traffic {
     /** Ouder dan een kwartier is geen live verkeer meer. De feed geeft zijn tijd zonder zomeruur, daarom een uur speling in de zomer. */
     private const val OLD = 4500L
 
+    // Nederland
+
+    /** Meetpunten uit meetnl.bin (zie tools/meetnl.py). Hun nummer is de CRC32 van de naam. */
+    fun dutchSites(input: InputStream): List<Site> = java.io.DataInputStream(input.buffered()).use { d ->
+        val magic = ByteArray(4); d.readFully(magic); require(String(magic) == "MNL1") { "Onbekend bestand" }
+        List(d.readInt()) { val id = d.readInt(); val lat = d.readInt(); val lon = d.readInt(); Site(Point(lat / 1e5, lon / 1e5), d.readUnsignedShort().toDouble(), intArrayOf(id)) }
+    }
+
+    /**
+     * Snelheid per meetpunt. Het bestand is uitgepakt 70 MB, en we hebben er enkele getallen uit nodig: een gewone XML-lezer doet daar op een telefoon
+     * veel te lang over. Daarom lopen we er zelf door, van teken tot teken. [input] is al uitgepakt.
+     */
+    fun dutchSpeeds(input: InputStream, now: Instant): Map<Int, Speed> {
+        val out = HashMap<Int, Speed>(8192)
+        val block = ByteArray(1 shl 16); val word = ByteArray(400)
+        var n = 0; var inTag = false; var want = 0
+        var site = 0; var has = false; var used = 0; var count = 0; var sum = 0.0
+        fun close() { if (has && count > 0) out[site] = Speed(sum / count, count); has = false; count = 0; sum = 0.0 }
+        fun text() = String(word, 0, n, Charsets.ISO_8859_1)
+        fun String.value(key: String) = substringAfter("$key=\"", "").substringBefore('"')
+        while (true) {
+            val size = input.read(block); if (size < 0) break
+            for (k in 0 until size) {
+                val c = block[k]
+                if (c == '<'.code.toByte()) {
+                    if (want == 1) text().toDoubleOrNull()?.takeIf { it in 1.0..220.0 && used > 0 }?.let { count += used; sum += used * it }
+                    // Ouder dan een kwartier is geen live verkeer meer.
+                    if (want == 2) time(text())?.let { if (abs(now.epochSecond - it.epochSecond) > 900) return emptyMap() }
+                    want = 0; n = 0; inTag = true
+                } else if (c == '>'.code.toByte() && inTag) {
+                    inTag = false
+                    if (word[0] != '/'.code.toByte() && n > 4) {
+                        var a = 0; while (a < n && word[a] != ':'.code.toByte() && word[a] != ' '.code.toByte()) a++
+                        if (a < n && word[a] == ':'.code.toByte()) a++ else a = 0
+                        when (word[a].toInt().toChar()) {
+                            'm' -> if (n > a + 25) { val t = text(); if (t.startsWith("measurementSiteReference", a)) { close(); site = java.util.zip.CRC32().apply { update(t.value("id").toByteArray()) }.value.toInt(); has = true } }
+                            'a' -> if (n > a + 20) { val t = text(); if (t.startsWith("averageVehicleSpeed", a)) used = t.value("numberOfInputValuesUsed").toDoubleOrNull()?.toInt() ?: 0 }
+                            's' -> if (n - a == 5 && word[a + 1] == 'p'.code.toByte()) want = 1
+                            'p' -> if (n - a == 15 && text().endsWith("publicationTime")) want = 2
+                        }
+                    }
+                    n = 0
+                } else if (n < word.size) word[n++] = c
+            }
+        }
+        close()
+        return out
+    }
+
+    // Op de kaart
+
+    /** Het stuk weg bij een meetpunt (zie tools/wegen.py). [fast]: een snelweg of autoweg. [free]: hoe snel je er mag, in km/u. */
+    class Stretch(val ids: IntArray, val fast: Boolean, val free: Int, val line: List<Point>)
+
+    fun stretches(input: InputStream): List<Stretch> = java.io.DataInputStream(input.buffered(1 shl 16)).use { d ->
+        val magic = ByteArray(4); d.readFully(magic); require(String(magic) == "WEG1") { "Onbekend bestand" }
+        List(d.readInt()) {
+            val n = d.readUnsignedByte(); val rank = d.readUnsignedByte(); val free = d.readUnsignedByte(); val size = d.readUnsignedByte(); val ids = IntArray(n) { d.readInt() }
+            var y = d.readInt(); var x = d.readInt()
+            Stretch(ids, rank <= 1, free, ArrayList<Point>(size).apply { add(Point(y / 1e5, x / 1e5)); repeat(size - 1) { y += d.readShort(); x += d.readShort(); add(Point(y / 1e5, x / 1e5)) } })
+        }
+    }
+
+    /** Hoe vlot het gaat. In een straat met lichten is de helft van de toegelaten snelheid gewoon; op een snelweg is dat file. */
+    enum class Flow(val label: String, val color: Int) { FREE("Vlot", 0x2E9E5B), SLOW("Vertraagd", 0xF59E0B), JAM("File", 0xE02424), STILL("Bijna stil", 0x7F1D1D);
+        companion object { fun of(speed: Double, free: Int, fast: Boolean): Flow { val s = speed / free; return if (fast) { if (s >= .75) FREE else if (s >= .5) SLOW else if (s >= .2) JAM else STILL } else if (s >= .45) FREE else if (s >= .3) SLOW else if (s >= .12) JAM else STILL } }
+    }
+    class Strip(val line: List<Point>, val flow: Flow, val speed: Int, val fast: Boolean)
+    fun strips(all: List<Stretch>, speeds: Map<Int, Speed>, queues: List<Queue> = emptyList()): List<Strip> = all.mapNotNull { s ->
+        val seen = s.ids.toList().mapNotNull(speeds::get); val n = seen.sumOf { it.count }; if (n == 0) return@mapNotNull null
+        val v = seen.sumOf { it.speed * it.count } / n
+        Strip(s.line, Flow.of(v, s.free, s.fast), Math.round(v).toInt(), s.fast)
+    } + queues.map { q -> val v = q.speed ?: 30; Strip(q.line, if (v < 20) Flow.STILL else Flow.JAM, v, true) }
+
+    /** Een melding als punt op de kaart, in het midden van haar lijn. */
+    class Sign(val at: Point, val kind: Hazard, val since: Instant?, val until: Instant?)
+    fun signs(all: List<Report>, now: Instant): List<Sign> = all.filter { (it.since == null || it.since <= now) && (it.until == null || it.until > now) && it.kind !in listOf(Hazard.QUEUE, Hazard.BLOCKED) }
+        .map { r -> val l = r.lines.maxBy { it.size }; Sign(l[l.size / 2], r.kind, r.since, r.until) }
+        // Dezelfde werf komt vaak in stukken en voor beide richtingen.
+        .groupBy { Triple(it.kind, Math.round(it.at.lat * 200), Math.round(it.at.lon * 130)) }.values.map { it.first() }
+
+    // Duitsland
+
+    /** Een file zoals de Autobahn GmbH ze geeft: waar, hoe snel en hoeveel tijd ze kost. */
+    class Queue(val line: List<Point>, val speed: Int?, val delay: Int)
+
+    private val PAIR = Regex("\\[\\s*(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)\\s*]")
+    private fun items(json: String, key: String) = org.json.JSONObject(json).optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }.filter { !it.optBoolean("future") }
+    private fun org.json.JSONObject.line() = PAIR.findAll(opt("geometry")?.toString().orEmpty()).map { Point(it.groupValues[2].toDouble(), it.groupValues[1].toDouble()) }.toList()
+    private fun org.json.JSONObject.number(key: String) = if (isNull(key)) null else optString(key).toDoubleOrNull()?.toInt()
+
+    fun queues(json: String): List<Queue> = items(json, "warning").mapNotNull { o -> val m = o.number("delayTimeValue")?.takeIf { it in 1..600 } ?: return@mapNotNull null; o.line().takeIf { it.size >= 2 }?.let { Queue(it, o.number("averageSpeed")?.takeIf { v -> v in 1..130 }, m * 60) } }
+    /** Enkel de rijbaan zelf: een dichte op- of afrit hoeft je route niet om te gooien. */
+    fun shut(json: String): List<Report> = items(json, "closure").filter { it.optString("display_type") == "CLOSURE" && it.optString("isBlocked") == "true" }.mapNotNull { o -> o.line().takeIf { it.size >= 2 }?.let { Report(Hazard.CLOSED, listOf(it), null, null) } }
+
     // Op een route leggen
 
     /** Zoekt punten op een route snel terug: alle stukken in vakjes van ongeveer 300 meter. */
@@ -206,10 +322,12 @@ object Traffic {
     fun turn(a: Double, b: Double): Double = abs((a - b + 540) % 360 - 180)
 
     /** Legt metingen en meldingen op [route]. */
-    fun on(route: Route, sites: List<Site>, speeds: Map<Int, Speed>, reports: List<Report>, now: Instant): RoadState {
+    fun on(route: Route, sites: List<Site>, speeds: Map<Int, Speed>, reports: List<Report>, now: Instant, queues: List<Queue> = emptyList()): RoadState {
         val track = Track(route)
+        val near = route.box.let { Box(it.south - .01, it.west - .01, it.north + .01, it.east + .01) }
         class Now(val at: Double, val speed: Double)
         val seen = sites.mapNotNull { s ->
+            if (s.at.lat !in near.south..near.north || s.at.lon !in near.west..near.east) return@mapNotNull null
             val all = s.ids.toList().mapNotNull(speeds::get)
             val n = all.sumOf { it.count }
             if (n == 0) return@mapNotNull null
@@ -243,7 +361,15 @@ object Traffic {
                 // Eén ongeval of werf komt vaak in enkele stukken na elkaar.
                 same.sortedBy { it.from }.fold(ArrayList<Notice>()) { out, s -> val l = out.lastOrNull(); if (l != null && s.from - l.to < 1000) out[out.lastIndex] = l.copy(to = maxOf(l.to, s.to)) else out += s; out }
             }.sortedBy { it.from }
-        return RoadState(jams.filter { it.delay >= 20 }, spots, measured)
+        for (q in queues) {
+            val at = spot(track, Hazard.QUEUE, q.line) ?: continue
+            if (at.to - at.from < 50 || jams.any { it.from < at.to && it.to > at.from }) continue
+            // Ligt maar een stuk van de file op jouw weg, dan telt ook maar dat stuk van de vertraging.
+            val whole = (1 until q.line.size).sumOf { Geo.metres(q.line[it - 1], q.line[it]) }
+            val delay = (q.delay * ((at.to - at.from) / whole.coerceAtLeast(1.0)).coerceAtMost(1.0)).toInt()
+            jams += Jam(at.from, at.to, q.speed ?: ((at.to - at.from) / (delay + (at.to - at.from) / 28) * 3.6).toInt().coerceIn(5, 80), delay)
+        }
+        return RoadState(jams.filter { it.delay >= 20 }.sortedBy { it.from }, spots, measured)
     }
 
     private fun spot(track: Track, kind: Hazard, line: List<Point>): Notice? {

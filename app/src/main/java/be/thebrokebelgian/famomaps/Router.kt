@@ -90,13 +90,13 @@ class Router(private val context: Context, private val tiles: Tiles) {
         suspend fun routes(shut: List<Point>): List<Route> = (if (hard) try { ask(Drive.question(from, to, heading, shut, if (quick) 0 else 2, skip, true), quick) } catch (_: RouteError) { null } else null) ?: ask(Drive.question(from, to, heading, shut, if (quick) 0 else 2, skip), quick)
         val zones = zones()
         suspend fun visits(all: List<Route>) = withContext(Dispatchers.Default) { all.map { r -> zones.visits(r).also { v -> r.using(r.uses + setOfNotNull(Avoid.LEZ.takeIf { v.isNotEmpty() }), v.map { it.zone.name }.distinct()) } } }
-        var all = routes(avoid.take(20))
+        var all = routes(avoid.take(45))
         var seen = visits(all)
         if (Avoid.LEZ !in skip) return@withLock all
         // Vertrek je in een zone of moet je er zijn, dan valt die niet te vermijden.
         val own = withContext(Dispatchers.Default) { zones.at(from) + zones.at(to) }
         fun crossing(v: List<Zones.Visit>) = v.filter { it.zone !in own }
-        val shut = ArrayList(avoid.take(8))
+        val shut = ArrayList(avoid.take(24))
         repeat(4) {
             val clean = all.filterIndexed { i, _ -> crossing(seen[i]).isEmpty() }
             if (clean.isNotEmpty()) return@withLock clean

@@ -91,11 +91,12 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         val m = map ?: return
         if (look.depth != (before?.depth ?: false) && !guiding) m.easeCamera(CameraUpdateFactory.tiltTo(tilt), 500)
         val style = m.style
-        if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); boats(style); return }
+        if (look.sameStyle(before) && style != null && style.isFullyLoaded) { visibility(style, look); boats(style); flow(style); return }
         m.setStyle(ovImages(Style.Builder().fromJson(MapStyle.json(look)).withImage(MapStyle.DOT, context.getDrawable(R.drawable.stip)!!), look.dark || look.base == BaseMap.SATELLITE)) { s ->
             if (look.base == BaseMap.TOPO) contours(s, look.dark)
             // Wat intussen geschakeld werd, en de hoogtelijnen die niet in de stijl zelf zitten.
             visibility(s, shown ?: look)
+            flow(s)
             routes(s)
             velo(s)
             boats(s)
@@ -207,7 +208,7 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
             }
             near?.text("id")?.let { pick(it); return }
         }
-        val layers = (MapStyle.TAPPABLE + VELO + BOAT).filter { m.style?.getLayer(it) != null }.toTypedArray()
+        val layers = (MapStyle.TAPPABLE + VELO + BOAT + "$FLOW-melding").filter { m.style?.getLayer(it) != null }.toTypedArray()
         val hits = if (layers.isEmpty()) emptyList() else m.queryRenderedFeatures(RectF(c.x - r, c.y - r, c.x + r, c.y + r), *layers)
         val hit = hits.filter { it.geometry() is org.maplibre.geojson.Point && it.title() != null }.minByOrNull {
             val p = it.geometry() as org.maplibre.geojson.Point
@@ -226,6 +227,52 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
 
     /** Gezet zolang je een knooppuntenroute kan samenstellen. */
     var onNode: ((String, Point) -> Unit)? = null
+
+    // Autolaag
+    private var scene: Roads.Scene? = null
+    fun flow(s: Roads.Scene?) { if (s == null && scene == null) return; scene = s; map?.style?.takeIf { it.isFullyLoaded }?.let(::flow) }
+    /** De Duitse snelwegen in beeld, zoals ze op de kaart genummerd staan. */
+    fun highways(): Set<String> {
+        val m = map ?: return emptySet(); val view = RectF(0f, 0f, m.width, m.height)
+        val names = (m.style?.getSource(Layer.BASE.id) as? org.maplibre.android.style.sources.VectorSource)?.querySourceFeatures(arrayOf("transportation_name"), Expression.eq(Expression.get("class"), Expression.literal("motorway"))).orEmpty()
+        return names.filter { f -> f.geometry().let { g -> (g as? LineString)?.coordinates()?.any { p -> m.projection.toScreenLocation(LatLng(p.latitude(), p.longitude())).let { view.contains(it.x, it.y) } } ?: true } }
+            .flatMap { it.text("ref").orEmpty().split(';') }.mapNotNull { Drive.number(it) }.filter { it.startsWith("A") }.toSet()
+    }
+    private fun flow(style: Style) {
+        val auto = shown?.auto.orEmpty(); val all = scene
+        val strips = if (Auto.FLOW !in auto || all == null) emptyList() else all.strips.map { s ->
+            Feature.fromGeometry(LineString.fromLngLats(s.line.map { org.maplibre.geojson.Point.fromLngLat(it.lon, it.lat) })).apply { addStringProperty("kleur", "#%06X".format(s.flow.color)); addNumberProperty("erg", s.flow.ordinal); addNumberProperty("groot", if (s.fast) 1 else 0) } }
+        val signs = if (Auto.NEWS !in auto || all == null) emptyList() else all.signs.map { s ->
+            Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(s.at.lon, s.at.lat)).apply { addStringProperty("naam", s.kind.label); addStringProperty("stand", FlowLayer.detail(s)); addStringProperty("beeld", "$FLOW-${s.kind.name}"); addNumberProperty("rang", s.kind.ordinal) } }
+        val lines = style.getSourceAs<GeoJsonSource>(FLOW); val points = style.getSourceAs<GeoJsonSource>("$FLOW-melding")
+        if (lines != null && points != null) { lines.setGeoJson(FeatureCollection.fromFeatures(strips)); points.setGeoJson(FeatureCollection.fromFeatures(signs)); return }
+        if (strips.isEmpty() && signs.isEmpty()) return
+        style.addSource(GeoJsonSource(FLOW, FeatureCollection.fromFeatures(strips))); style.addSource(GeoJsonSource("$FLOW-melding", FeatureCollection.fromFeatures(signs)))
+        fun line(id: String, filter: Expression, from: Float) = LineLayer(id, FLOW).withFilter(filter).withProperties(
+            PropertyFactory.lineColor(Expression.toColor(Expression.get("kleur"))), PropertyFactory.lineCap(Property.LINE_CAP_BUTT), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            // Elke rijrichting een eigen kant: van ver liggen ze anders op elkaar.
+            PropertyFactory.lineOffset(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(7, 1f), Expression.stop(11, 1.8f), Expression.stop(14, 1f), Expression.stop(16, 0f))),
+            PropertyFactory.lineWidth(Expression.interpolate(Expression.exponential(1.4f), Expression.zoom(), Expression.stop(7, 1.8f), Expression.stop(11, 3.2f), Expression.stop(14, 5f), Expression.stop(18, 11f)))).apply { minZoom = from }
+        fun both(a: Expression, b: Expression) = Expression.all(a, b)
+        val bad = Expression.gt(Expression.get("erg"), Expression.literal(0)); val good = Expression.eq(Expression.get("erg"), Expression.literal(0)); val big = Expression.eq(Expression.get("groot"), Expression.literal(1)); val small = Expression.eq(Expression.get("groot"), Expression.literal(0))
+        // Routes gaan erboven, zodat je altijd ziet waar je naartoe moet.
+        listOf(line("$FLOW-vlot", both(good, big), 9f), line("$FLOW-vlot-klein", both(good, small), 12f), line("$FLOW-traag-klein", both(bad, small), 10.5f), line("$FLOW-traag", both(bad, big), 6.5f)).forEach { style.addLayerBelow(it, MapStyle.FIRST_LABEL) }
+        Hazard.entries.forEach { k -> style.addImage("$FLOW-${k.name}", drawSign(k)) }
+        val layer = SymbolLayer("$FLOW-melding", "$FLOW-melding").withProperties(PropertyFactory.iconImage(Expression.get("beeld")), PropertyFactory.symbolSortKey(Expression.get("rang")), PropertyFactory.iconPadding(1f),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(8, .6f), Expression.stop(13, 1f)))).apply { minZoom = 8f }
+        val under = listOf(VELO, BOAT, TRAIN, PIN).firstOrNull { style.getLayer(it) != null }
+        if (under != null) style.addLayerBelow(layer, under) else style.addLayer(layer)
+    }
+    private fun drawSign(k: Hazard): android.graphics.Bitmap {
+        val d = context.resources.displayMetrics.density; val size = (26 * d).toInt()
+        val (color, glyph) = when (k) { Hazard.ACCIDENT, Hazard.BLOCKED, Hazard.QUEUE -> 0xFFE02424.toInt() to Glyph.WARN; Hazard.CLOSED -> 0xFFB91C1C.toInt() to Glyph.CLOSE; Hazard.OBSTACLE -> 0xFFC2570C.toInt() to Glyph.WARN; Hazard.LANES, Hazard.WORKS -> 0xFFB45309.toInt() to Glyph.WORKS }
+        return android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+            val c = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); val m = size / 2f
+            p.color = android.graphics.Color.WHITE; c.drawCircle(m, m, m, p); p.color = color; c.drawCircle(m, m, m - 1.8f * d, p)
+            val path = androidx.core.graphics.PathParser.createPathFromPathData(glyph.path); val s = 14.5f * d / 24; path.transform(android.graphics.Matrix().apply { setScale(s, s); postTranslate(m - 12 * s, m - 12.3f * s) })
+            p.color = android.graphics.Color.WHITE; p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 1.6f * d; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND; c.drawPath(path, p)
+        }
+    }
 
     // Velo Antwerpen
     private var docks = emptyList<VeloDock>()
@@ -611,8 +658,9 @@ class MapControl(private val context: Context, private val tiles: Tiles) {
         private const val TRAIN = "rijdend"
         private const val VELO = "velo"
         private const val BOAT = "boot"
+        private const val FLOW = "verkeer"
         /** Lagen en bronnen die de app zelf toevoegt. Ze mogen nooit heten zoals iets in MapStyle: dan weigert MapLibre ze. */
-        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO, BOAT)
+        val OWN = listOf(CONTOURS, "hoogtelijn", "hoogtelijn-groot", "hoogtelijn-tekst", PIN, ROUTE, "$ROUTE-ander", "$ROUTE-gedaan", "$ROUTE-route", "$ROUTE-route-rand", "$ROUTE-file", "$ROUTE-gevaar", "ov-stap", "ov-rit-rand", "ov-rit", "ov-halte", TRAIN, "$TRAIN-naam", VELO, BOAT, FLOW, "$FLOW-vlot", "$FLOW-vlot-klein", "$FLOW-traag-klein", "$FLOW-traag", "$FLOW-melding")
         fun coordinates(p: LatLng) = "%.5f, %.5f".format(java.util.Locale.ROOT, p.latitude, p.longitude)
         private fun LatLng.point() = Point(latitude, longitude)
     }

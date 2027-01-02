@@ -314,7 +314,7 @@ private fun TrafficNotes(route: Route, roads: RoadState?, busy: Boolean) {
     lines.take(4).forEach { (_, text) ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(Glyph.WARN, 18.dp, MaterialTheme.colorScheme.error); Detail(text, MaterialTheme.colorScheme.onSurface) }
     }
-    Detail(if (roads.measured < 1000) "Geen gemeten snelheden op deze route. De rijtijd is zonder files." else if (lines.isEmpty()) "Vlot verkeer op de ${distance(roads.measured)} snelweg met live metingen." else if (roads.measured < route.length * .7) "Live gemeten over ${distance(roads.measured)}, op de Vlaamse snelwegen." else "Live gemeten op de Vlaamse snelwegen.")
+    Detail(if (roads.measured < 1000) if (roads.jams.isEmpty()) "Geen gemeten snelheden op deze route. Enkel gemelde files en ongevallen tellen mee." else "De gemelde files zijn meegerekend." else if (lines.isEmpty()) "Vlot verkeer op de ${distance(roads.measured)} met live metingen." else if (roads.measured < route.length * .7) "Files zijn meegerekend. Live gemeten over ${distance(roads.measured)} van de route." else "Files zijn meegerekend, live gemeten over bijna heel de route.")
 }
 
 @Composable
@@ -542,10 +542,13 @@ private fun Ahead(state: NavState, p: Progress) {
 private fun OfferCard(offer: Offer) {
     val shape = RoundedCornerShape(26.dp)
     Column(Modifier.fillMaxWidth().clip(shape).glass(26.dp, Material.MODAL).edge(shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var left by remember(offer) { mutableStateOf(Offer.WAIT) }
+        LaunchedEffect(offer) { while (left > 0) { left = (offer.takes - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0); kotlinx.coroutines.delay(250) } }
         Text((if (offer.gain >= 60) "${minutes(offer.gain)} vlugger" else "Andere route") + (offer.route.via?.let { " via $it" } ?: ""), style = MaterialTheme.typography.titleMedium)
+        Detail("Ik neem ze vanzelf over ${(left + 999) / 1000} s.")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FormButton("Blijven", Modifier.weight(1f)) { Nav.decline() }
-            FormButton("Deze nemen", Modifier.weight(1f), primary = true) { Nav.take() }
+            FormButton("Nu nemen", Modifier.weight(1f), primary = true) { Nav.take() }
         }
     }
 }

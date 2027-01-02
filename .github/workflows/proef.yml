@@ -1,4 +1,4 @@
-# Tijdelijk: werkt een oude versie in een emulator bij via de app zelf.
+# Tijdelijk: toont de autolaag in een emulator.
 name: Proef
 on:
   push:
@@ -27,10 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.0'
-      - env:
-          TEKENSLEUTEL: ${{ secrets.TEKENSLEUTEL }}
-        run: |
-          export FAMO_SLEUTEL="$RUNNER_TEMP/famomaps.p12"; trap 'rm -f "$FAMO_SLEUTEL"' EXIT
-          printf '%s' "$TEKENSLEUTEL" | tr -d '[:space:]' | base64 -d > "$FAMO_SLEUTEL"
-          for n in 1 2 3; do gradle -Pemulator :app:assembleRelease --no-daemon -q && exit 0; sleep 45; done; exit 1
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool python3-pyosmium | tail -1
+          tools/wegen.sh
+      - run: for n in 1 2 3; do gradle -Pemulator :app:assembleDebug --no-daemon -q && exit 0; sleep 45; done; exit 1
       - run: timeout 780 bash tools/proef.sh

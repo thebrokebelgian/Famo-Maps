@@ -277,7 +277,7 @@ class TrainFeed {
                     // Van ver is de lijn zo grof dat een kort stuk soms maar één punt overhoudt: dan van halte naar halte.
                     val path = seg.flatMap { Transit.decode(it.getString("polyline"), precision) }.takeIf { p -> p.distinct().size >= 2 } ?: stops.map { it.at }
                     if (path.distinct().size < 2) null
-                    else Train(id, first.getJSONArray("trips").getJSONObject(0).text("displayName") ?: "Trein", TrainKind.of(first.getString("mode"))!!, null, null, stops, path, seg.any { it.optBoolean("realTime") })
+                    else Train(id, first.getJSONArray("trips").getJSONObject(0).text("displayName") ?: "Trein", TrainKind.of(first.getString("mode"))!!, null, null, stops, if (precision >= 4) Rails.fix(path) else path, seg.any { it.optBoolean("realTime") })
                 }
         }
 
@@ -294,7 +294,7 @@ class TrainFeed {
             val timed = stops.filter { it.arrival != null || it.departure != null }
             if (timed.size < 2 || path.size < 2) throw JSONException("Rit zonder haltes")
             return Train(id, l.text("displayName") ?: l.text("routeShortName") ?: "Trein", TrainKind.of(l.getString("mode")) ?: TrainKind.REGIONAL, legs.last().text("headsign")?.let(Latin::of) ?: timed.last().name, l.text("agencyName"),
-                timed, path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"),
+                timed, if (TrainKind.of(l.getString("mode")) != null) Rails.fix(path) else path, legs.any { it.optBoolean("realTime") }, l.optBoolean("cancelled"),
                 // Ook bussen en trams gaan hierlangs, en die hebben geen treinnummer.
                 number = if (TrainKind.of(l.getString("mode")) == null) null else Transit.trainNumber(l.text("displayName"), l.text("tripShortName")))
         }
