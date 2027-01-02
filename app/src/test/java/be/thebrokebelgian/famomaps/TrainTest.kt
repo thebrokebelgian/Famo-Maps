@@ -154,4 +154,14 @@ class TrainTest {
         assertEquals("8", v.find(before.id)!!.stop("Haarlem").track); assertEquals(before.stop("Paris Gare du Nord").plannedArrival, v.find(before.id)!!.stop("Paris Gare du Nord").plannedArrival)
         assertEquals("GV 80 en IC 80 blijven apart", 2, at("2027-01-01T10:05:00Z").let { now -> Train.unique(listOf(train("a", "GV 80"), train("20270101_10:00_be-sncb_9", "IC 80")).map { it to it.spot(now)!! }).size })
     }
+
+    @Test fun sporenUitDeBordenAlsDeRitNietAntwoordt() {
+        fun t(s: String) = Instant.parse("2027-01-02T$s:00Z")
+        val ic = Train("x", "IC 2604", TrainKind.REGIONAL, "Leuven", "NMBS", listOf(Stop("Antwerpen-Centraal", Point(51.217, 4.421), null, t("03:49"), station = "8821006"), Stop("Mechelen", Point(51.017, 4.483), t("04:06"), t("04:08"), station = "8822004"),
+            Stop("Leuven", Point(50.881, 4.716), t("04:34"), null, station = "8833001")), listOf(Point(51.217, 4.421), Point(50.881, 4.716)), false)
+        assertNull("geen enkel bord kent hem", Perrons.fromBoards(ic, emptyMap()))
+        val got = Perrons.fromBoards(ic, mapOf(0 to Perron("21", false), 1 to Perron("12", false, 180), 2 to Perron("?", false, 120)))!!
+        assertEquals(listOf("21", "12", null), got.stops.map { it.track }); assertEquals(listOf(0, 3, 2), got.stops.map { it.delay }); assertTrue(got.live && !got.cancelled)
+        assertEquals(t("04:09"), got.stops[1].arrival)
+    }
 }

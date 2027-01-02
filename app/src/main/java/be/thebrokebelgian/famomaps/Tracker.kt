@@ -196,8 +196,9 @@ class Tracker(private val context: Context, private val scope: CoroutineScope, p
     suspend fun tracks(t: Train): Train {
         if (t.stops.none { it.track == null }) return t
         val old = sporen[t.id]
-        if (old != null && System.currentTimeMillis() - old.at < 900_000) return known(t, old)
-        val own = perrons.overnight(t, Instant.now())
+        // Vonden we niets, dan lag dat misschien aan de bron: na een minuut nog eens kijken.
+        if (old != null && System.currentTimeMillis() - old.at < (if (old.tracks.isEmpty()) 50_000 else 900_000)) return known(t, old)
+        val own = perrons.missing(t, Instant.now())
         val fresh = Found(System.currentTimeMillis(), own + feed.tracks(known(t, Found(0, own)), Instant.now()))
         android.util.Log.i("FamoSpoor", "${t.line}: ${t.stops.count { it.track == null }} haltes zonder spoor, ${fresh.tracks.size} gevonden")
         if (sporen.size > 50) sporen.clear()

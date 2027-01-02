@@ -41,6 +41,7 @@ class Board(val numbers: Map<String, Perron>, private val times: Map<Long, List<
  */
 class Perrons {
     private val net = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+    private val quick = net.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
     private class Kept(val at: Long, val board: Board)
     private val kept = HashMap<String, Kept>()
     private val one = Mutex()
@@ -90,12 +91,29 @@ class Perrons {
     /** Welke treinen nu naar [station] rijden, met hun vertraging. */
     suspend fun arriving(station: String, now: Instant): Board = board(station, Instant.ofEpochSecond((now.epochSecond - 900) / 300 * 300), true)
 
+    /** Zo lang slaan we de ritten van iRail over nadat ze niet antwoordden. De borden van de stations werken dan meestal nog wel. */
+    private var ridesAgain = 0L
+
     /** Een hele NMBS-rit met vertraging en spoor per halte; null als iRail ze niet kent. */
     suspend fun ride(t: Train): Train? {
         if (t.number == null || t.stops.none { it.station != null }) return null
+        return (if (System.currentTimeMillis() < ridesAgain) null else whole(t)) ?: pieces(t, Instant.now())
+    }
+
+    /** Dezelfde rit, halte per halte samengesteld uit de borden van de stations. */
+    private suspend fun pieces(t: Train, now: Instant): Train? {
+        val seen = HashMap<Int, Perron>()
+        for (i in coming(t, now) { true }) arrival(t, i)?.let { seen[i] = it }
+        return fromBoards(t, seen)
+    }
+    /** Haltes waarvan het bord nog iets kan zeggen, de eerstvolgende eerst en hoogstens [STOPS]: elk bord is een vraag aan iRail. */
+    private fun coming(t: Train, now: Instant, wanted: (Stop) -> Boolean) = t.stops.indices.filter { i -> val s = t.stops[i]; s.station != null && wanted(s) && (s.plannedArrival ?: s.plannedDeparture)?.let { it > now.minusSeconds(1800) && it < now.plusSeconds(12 * 3600) } == true }.take(STOPS)
+
+    private suspend fun whole(t: Train): Train? {
         val url = "https://api.irail.be/v1/vehicle".toHttpUrl().newBuilder().addQueryParameter("id", "BE.NMBS.${t.line.substringBefore(' ')}${t.number}")
             .addQueryParameter("date", t.start.atZone(brussels).format(DateTimeFormatter.ofPattern("ddMMyy"))).addQueryParameter("lang", "nl").addQueryParameter("format", "json").build()
-        val found = try { ride(t, one.withLock { get(url) } ?: return null) } catch (_: IOException) { null } catch (_: JSONException) { null } ?: return null
+        val text = try { one.withLock { get(url, quick) } ?: return null } catch (_: IOException) { ridesAgain = System.currentTimeMillis() + 120_000; return null }
+        val found = try { ride(t, text) } catch (_: JSONException) { null } ?: return null
         if (!overnight(t.start, Instant.now())) return found
         // Na middernacht staan spoor en vertraging niet meer in de rit van gisteren. Het bord van de volgende halte kent de vertraging nog.
         val next = t.stops.indexOfFirst { s -> (s.plannedDeparture ?: s.plannedArrival)?.let { it > Instant.now().minusSeconds(600) } == true && s.station != null }
@@ -108,21 +126,17 @@ class Perrons {
         return board(s.station ?: return null, slot(time), s.plannedArrival != null).exact(t.number ?: return null, time)
     }
 
-    /** Sporen van een NMBS-trein die gisteren vertrok, uit het bord van elk station: in de rit zelf staan ze na middernacht niet meer. */
-    suspend fun overnight(t: Train, now: Instant): Map<Int, String> {
-        if (!overnight(t.start, now)) return emptyMap()
+    /** Sporen die in de rit zelf ontbreken, uit het bord van elk station. Na middernacht is dat zo bij elke trein die gisteren vertrok. */
+    suspend fun missing(t: Train, now: Instant): Map<Int, String> {
         val out = HashMap<Int, String>()
-        for ((i, s) in t.stops.withIndex()) {
-            val time = s.plannedArrival ?: s.plannedDeparture ?: continue
-            if (s.track == null && s.station != null && time > now.minusSeconds(3600)) arrival(t, i)?.name?.takeIf { it != "?" }?.let { out[i] = it }
-        }
+        for (i in coming(t, now) { it.track == null }) arrival(t, i)?.name?.takeIf { it != "?" }?.let { out[i] = it }
         return out
     }
 
-    private suspend fun get(url: HttpUrl): String? {
+    private suspend fun get(url: HttpUrl, client: OkHttpClient = net): String? {
         delay(350 - (System.currentTimeMillis() - asked).coerceIn(0, 350))
         asked = System.currentTimeMillis()
-        return runInterruptible(Dispatchers.IO) { net.newCall(Request.Builder().url(url).header("User-Agent", AGENT).build()).execute().use { if (it.isSuccessful) it.body!!.string() else null } }
+        return runInterruptible(Dispatchers.IO) { client.newCall(Request.Builder().url(url).header("User-Agent", AGENT).build()).execute().use { if (it.code >= 500) throw IOException("HTTP ${it.code}"); if (it.isSuccessful) it.body!!.string() else null } }
     }
     private fun slot(time: Instant) = Instant.ofEpochSecond(time.epochSecond / 1800 * 1800)
 
@@ -146,6 +160,19 @@ class Perrons {
             "https://api.irail.be/v1/liveboard".toHttpUrl().newBuilder().addQueryParameter("id", "BE.NMBS.00$station")
                 .addQueryParameter("date", t.format(DateTimeFormatter.ofPattern("ddMMyy"))).addQueryParameter("time", t.format(DateTimeFormatter.ofPattern("HHmm")))
                 .addQueryParameter("arrdep", if (arriving) "arrival" else "departure").addQueryParameter("lang", "nl").addQueryParameter("format", "json").build()
+        }
+
+        private const val STOPS = 14
+
+        /** Legt sporen en vertraging uit losse borden over de rit, per nummer van de halte. Null als geen enkel bord de trein kent. */
+        fun fromBoards(t: Train, seen: Map<Int, Perron>): Train? {
+            if (seen.isEmpty()) return null
+            var last = Instant.MIN
+            return t.copy(t.stops.mapIndexed { i, s ->
+                val p = seen[i] ?: return@mapIndexed s
+                fun at(time: Instant?) = time?.plusSeconds(p.delay.toLong())?.let { maxOf(it, last) }?.also { last = it }
+                s.copy(arrival = at(s.plannedArrival), departure = at(s.plannedDeparture), track = p.name.takeIf { it != "?" } ?: s.track, skipped = p.cancelled)
+            }, true, t.cancelled || seen.values.any { it.cancelled })
         }
 
         /** Vertrok de trein voor middernacht, en is het nu de dag erna? */
