@@ -210,11 +210,7 @@ class RouteScreen(car: CarContext, private val tools: Tools, private val map: Ca
         lifecycleScope.launch {
             try {
                 val from = Locator.now(carContext, null) ?: throw RouteError("Je positie is nog niet gekend. Probeer het zo dadelijk opnieuw.")
-                var all = tools.router.drive(from, to.at)
-                var roads = tools.roads.on(all)
-                val shut = all.zip(roads).flatMap { (r, s) -> s?.spots.orEmpty().filter { it.kind == Hazard.CLOSED }.map { r.pointAt((it.from + it.to) / 2) } }
-                if (shut.isNotEmpty()) try { all = tools.router.drive(from, to.at, null, shut); roads = tools.roads.on(all) } catch (_: IOException) { }
-                val ranked = all.zip(roads).sortedBy { (r, s) -> r.seconds + (s?.delay() ?: 0) }.take(3)
+                val ranked = tools.roads.plan(tools.router, from, to.at)
                 routes = ranked.map { it.first }; live = ranked.map { it.second }; chosen = 0
                 map.offer(routes, 0, live)
             } catch (e: IOException) { problem = e.message ?: "Geen route gevonden." }
@@ -286,7 +282,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
     private fun ask(o: Offer) {
         if (carContext.carAppApiLevel < 5) return
         val title = (if (o.gain >= 60) "${minutes(o.gain)} vlugger" else "Andere route") + (o.route.via?.let { " via $it" } ?: "")
-        carContext.getCarService(AppManager::class.java).showAlert(Alert.Builder(7, CarText.create(title), 20_000).setIcon(carContext.icon(Glyph.ROUTE)).addAction(action("Deze nemen") { Nav.take() }).addAction(action("Blijven") { Nav.decline() }).build())
+        carContext.getCarService(AppManager::class.java).showAlert(Alert.Builder(7, CarText.create(title), Offer.WAIT).setIcon(carContext.icon(Glyph.ROUTE)).addAction(action("Deze nemen") { Nav.take() }).addAction(action("Blijven") { Nav.decline() }).build())
     }
 
     override fun onGetTemplate(): Template {

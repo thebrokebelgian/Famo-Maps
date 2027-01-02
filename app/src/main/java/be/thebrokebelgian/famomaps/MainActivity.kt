@@ -178,14 +178,8 @@ class Ui(app: Application) : AndroidViewModel(app) {
         val keys = Flavour.of(Travel.CAR)
         plan = plan?.copy(offline = true)
         try {
-            var all = router.drive(from, to)
-            plan = plan?.copy(routes = keys.zip(all).toMap())
-            drawPlan()
-            var live = roads.on(all)
-            val shut = all.zip(live).flatMap { (r, s) -> s?.spots.orEmpty().filter { it.kind == Hazard.CLOSED }.map { r.pointAt((it.from + it.to) / 2) } }
-            if (shut.isNotEmpty()) try { all = router.drive(from, to, null, shut); live = roads.on(all) } catch (_: IOException) { }
+            val ranked = roads.plan(router, from, to) { first -> plan = plan?.copy(routes = keys.zip(first).toMap()); drawPlan() }
             val picked = plan?.let { it.routes[it.chosen] }.takeIf { plan?.chosen != Flavour.CAR_BEST }
-            val ranked = all.zip(live).sortedBy { (r, s) -> r.seconds + (s?.delay() ?: 0) }
             plan = plan?.copy(routes = keys.zip(ranked.map { it.first }).toMap(), roads = keys.zip(ranked.map { it.second }).mapNotNull { (k, s) -> s?.let { k to it } }.toMap(),
                 chosen = ranked.indexOfFirst { it.first === picked }.let { if (it < 0) Flavour.CAR_BEST else keys[it] }, busy = false)
             drawPlan()

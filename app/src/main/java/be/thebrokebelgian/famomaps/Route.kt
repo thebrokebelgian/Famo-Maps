@@ -63,6 +63,9 @@ class Route(val points: List<Point>, val heights: FloatArray, val turns: List<Tu
     var paces: List<Pace> = emptyList(); private set
     var via: String? = null; private set
     fun paced(p: List<Pace>, road: String?) = apply { paces = p; via = road }
+    /** Snelwegen met een A-nummer op de route, om in Duitsland per weg de files op te vragen. */
+    var highways: Set<String> = emptySet(); private set
+    fun along(roads: Set<String>) = apply { highways = roads }
     /** Waarover de autoroute gaat, en door welke lage-emissiezones. */
     var uses: Set<Avoid> = emptySet(); private set
     var zones: List<String> = emptyList(); private set

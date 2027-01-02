@@ -43,8 +43,8 @@ data class NavState(val route: Route, val target: Place, val progress: Progress?
     val car: Boolean get() = route.flavour.travel == Travel.CAR
 }
 
-/** Een route die door files nu vlugger is. [gain] in seconden. */
-class Offer(val route: Route, val roads: RoadState?, val gain: Int)
+/** Een route die door files nu vlugger is. [gain] in seconden. Zeg je niets, dan rijdt de app ze vanzelf vanaf [takes], in milliseconden sinds het toestel aanstaat. */
+class Offer(val route: Route, val roads: RoadState?, val gain: Int, val takes: Long) { companion object { const val WAIT = 15_000L } }
 
 /** Wat de begeleiding van een reis van buiten nodig heeft. */
 interface TripHelp {
@@ -83,8 +83,14 @@ object Nav {
         launch(context)
     }
     private fun launch(context: Context) = try { context.startForegroundService(Intent(context, NavService::class.java)); Unit } catch (e: IllegalStateException) { state = null; throw e }
-    fun take() { state?.let { s -> s.offer?.let { state = s.copy(route = it.route, roads = it.roads, offer = null, progress = null) } } }
-    fun decline() { state = state?.copy(offer = null) }
+    /** Neemt de voorgestelde route, als je er nog op kan: intussen kan je de splitsing al voorbij zijn. */
+    fun take(): Boolean {
+        val s = state ?: return false; val o = s.offer ?: return false
+        val fits = s.at == null || Traffic.Track(o.route).find(s.at, 60.0) != null
+        state = if (fits) s.copy(route = o.route, roads = o.roads, offer = null, progress = null) else s.copy(offer = null)
+        return fits
+    }
+    fun decline() { service?.declined(); state = state?.copy(offer = null) }
     fun skip(by: Int) { service?.skip(by) }
     /** Een nieuwe reis van waar je nu bent, of van waar je straks uitstapt. */
     fun again() { service?.again() }
@@ -214,7 +220,9 @@ class NavService : Service(), LocationListener {
         val turn = heading?.takeIf { speed > 1.5 }?.toInt()
         val goal = goal(state)
         val rest = ahead(state.route, state.progress?.along ?: 0.0, from)
-        if (rest.isEmpty()) router.route(start, goal, if (state.route.nodes.isEmpty()) state.route.flavour else Flavour.BIKE_BALANCED, turn, quick = true)
+        val shut = if (state.car) Jams.closures(state.route, state.roads, state.progress?.along ?: 0.0) else emptyList()
+        if (shut.isNotEmpty()) router.drive(start, goal, turn, shut, quick = true).first()
+        else if (rest.isEmpty()) router.route(start, goal, if (state.route.nodes.isEmpty()) state.route.flavour else Flavour.BIKE_BALANCED, turn, quick = true)
         else router.through(start, rest, goal, state.route.flavour, turn)
     }
     private fun goal(state: NavState): Point = state.trip?.now?.to?.at ?: state.target.at
@@ -238,7 +246,8 @@ class NavService : Service(), LocationListener {
                 if (s.route !== state.route) { Nav.state = s.copy(rerouting = false); return@launch }
                 guide = Guide(route, true, if (s.trip == null || last(s.trip)) "Je bent er." else null, resumed = true)
                 Nav.state = s.copy(route = route, progress = null, rerouting = false, roads = null, offer = null)
-                watch()
+                // Die snelle route kent de files niet; meteen nakijken of er een betere is.
+                compared = 0; watch()
                 say("Nieuwe route.")
                 // Meteen tonen waar je op de nieuwe route zit, niet pas bij de volgende meting.
                 here?.let { l -> guide!!.update(l.point(), if (l.hasAccuracy()) l.accuracy else 20f, 0f, SystemClock.elapsedRealtime()).let { step -> Nav.state = Nav.state?.copy(progress = step.progress); step.say?.let(::say) } }
@@ -371,7 +380,7 @@ class NavService : Service(), LocationListener {
                 val live = feed.on(listOf(before.route)).first()
                 val s = Nav.state ?: return@launch
                 if (s.route === before.route) {
-                    Nav.state = s.copy(roads = live, offer = null)
+                    Nav.state = s.copy(roads = live)
                     if (live != null && s.progress?.onRoute == true) { warn(live, s.progress); faster(s, live, feed) }
                 }
                 delay(120_000)
@@ -388,21 +397,38 @@ class NavService : Service(), LocationListener {
             jam?.let { warned += "file ${(it.from / 2500).toInt()}"; val m = (it.delay + 30) / 60; (if (it.from - p.along > 400) "Over ${Guide.metres(it.from - p.along)} file" else "File") + ", $m minuten vertraging." })
         if (text.isNotEmpty()) say(text.joinToString(" "))
     }
+    private var refused = 0
+    private var refusedAt = 0L
+    fun declined() { refused = Nav.state?.offer?.gain ?: 0; refusedAt = SystemClock.elapsedRealtime(); taking?.cancel() }
+    private var taking: Job? = null
+
+    /** Zoekt een weg rond de files die nog komen. Wint die genoeg, dan neemt de app hem, tenzij je "Blijven" tikt. */
     private suspend fun faster(s: NavState, live: RoadState, feed: Roads) {
         val along = s.progress?.along ?: return; val here = s.at ?: return; val router = Nav.router ?: return
-        val shut = live.spots.filter { it.kind == Hazard.CLOSED && it.to > along }
+        val shut = Jams.closures(s.route, live, along)
         val late = live.delay(along)
         val now = SystemClock.elapsedRealtime()
-        if (late < 300 && shut.isEmpty() || now - compared < 300_000 && compared > 0) return
+        if (s.offer != null || late < Jams.WORTH && shut.isEmpty() || now - compared < 230_000 && compared > 0) return
         compared = now
         try {
-            val all = router.drive(here, s.target.at, s.bearing.toInt().mod(360), shut.map { s.route.pointAt((it.from + it.to) / 2) })
-            val (route, roads) = all.zip(feed.on(all)).minBy { (r, t) -> r.seconds + (t?.delay() ?: 0) }
-            val gain = s.route.secondsFrom(along) + late - route.seconds - (roads?.delay() ?: 0)
+            val dodge = Jams.dodge(s.route, live, along)
+            // Eerst de weg rond de files vragen: de gewone beste route is meestal die waar je al op zit.
+            val (route, roads) = (if (shut.isEmpty() && dodge.isEmpty()) emptyList() else try { router.drive(here, s.target.at, s.bearing.toInt().mod(360), shut + dodge).let { all -> all.zip(feed.on(all)) } } catch (_: IOException) { emptyList() })
+                .ifEmpty { feed.plan(router, here, s.target.at, s.bearing.toInt().mod(360), shut) }.minBy { Jams.total(it) }
             val cur = Nav.state?.takeIf { it.route === s.route } ?: return
-            if (gain < 180 && shut.isEmpty()) return
-            Nav.state = cur.copy(offer = Offer(route, roads, gain))
-            say(if (shut.isNotEmpty()) "De weg voor je is afgesloten. Op het scherm staat een andere route." else "Er is een route die ${(gain + 30) / 60} minuten vlugger is. Ze staat op het scherm.")
+            val gain = s.route.secondsFrom(cur.progress?.along ?: along) + (cur.roads ?: live).delay(cur.progress?.along ?: along) - Jams.total(route to roads)
+            if (gain < Jams.GAIN && shut.isEmpty()) return
+            // Zei je daarnet nee, dan enkel opnieuw als het intussen veel meer scheelt.
+            if (shut.isEmpty() && refusedAt > 0 && now - refusedAt < 900_000 && gain < refused + 240) return
+            val offer = Offer(route, roads, gain, SystemClock.elapsedRealtime() + Offer.WAIT)
+            Nav.state = cur.copy(offer = offer)
+            val way = route.via?.let { " via $it" }.orEmpty()
+            say(if (shut.isNotEmpty()) "De weg voor je is afgesloten. Ik neem een andere route$way." else "${if (late >= Jams.WORTH) "Er staat file. " else ""}Een andere route$way is ${(gain + 30) / 60} minuten vlugger. Ik neem ze, tenzij je op Blijven tikt.")
+            taking?.cancel()
+            taking = scope.launch {
+                delay(Offer.WAIT)
+                if (Nav.state?.offer === offer) { if (Nav.take()) compared = SystemClock.elapsedRealtime() else compared = 0 }
+            }
         } catch (_: IOException) { }
     }
 
@@ -436,7 +462,7 @@ class NavService : Service(), LocationListener {
 
     override fun onDestroy() {
         getSystemService(LocationManager::class.java).removeUpdates(this)
-        scope.cancel(); speaker?.close(); lock?.takeIf { it.isHeld }?.release()
+        taking?.cancel(); scope.cancel(); speaker?.close(); lock?.takeIf { it.isHeld }?.release()
         Nav.state = null
         if (Nav.service === this) Nav.service = null
         super.onDestroy()

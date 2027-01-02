@@ -55,6 +55,7 @@ object Drive {
         val via = roads.filterValues { it > total * .12 }.entries.sortedByDescending { it.value }.take(2).map { it.key }.let { top -> roads.keys.filter { it in top } }
         return Route(points, FloatArray(points.size), turns, 0, trip.getJSONObject("summary").optDouble("time", 0.0).toInt(), flavour, emptyMap(), 0, 0)
             .paced(paces, via.joinToString(" en ").ifEmpty { null })
+            .along(steps.flatMap { m -> m.optJSONArray("street_names").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { number(a!!.getString(it)) } } }.filter { it.startsWith("A") }.toSet())
             .using(trip.getJSONObject("summary").let { s -> setOfNotNull(Avoid.HIGHWAYS.takeIf { s.optBoolean("has_highway") }, Avoid.TOLLS.takeIf { s.optBoolean("has_toll") }, Avoid.FERRIES.takeIf { s.optBoolean("has_ferry") }) })
     }
 
