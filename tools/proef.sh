@@ -42,4 +42,4 @@ adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb shell cat /sdcard/u.xml
 tik Kaartlagen Lagen; sleep 4; foto g-lagen; adb shell input swipe 540 1900 540 700 400; sleep 3; foto h-lagen2
 beeld i-treinen "51.18;4.30;11.3" '<boolean name="ovlaag" value="true" /><string name="ovdelen">TRAIN</string>'
 sleep 25; foto j-treinen
-adb logcat -d | grep -E "AndroidRuntime.*(FATAL|Exception|at be)|FamoMaps|Roads|Verkeer|kB" | cut -c1-200 | tail -40
+adb logcat -d | grep -E "AndroidRuntime.*(FATAL|Exception|at be)|FamoVerkeer|FamoMaps|Roads|Verkeer|kB" | cut -c1-200 | tail -40

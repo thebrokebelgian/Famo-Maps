@@ -13,13 +13,8 @@ android {
         applicationId = "be.thebrokebelgian.famomaps"
         minSdk = 26
         targetSdk = 36
-<<<<<<< HEAD
-        versionCode = 10
-        versionName = "0.9"
-=======
         versionCode = 40
         versionName = "1.4"
->>>>>>> main
         // De x86-varianten zijn enkel nuttig voor een emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emulator")) listOf("x86_64") else emptyList() }
     }
