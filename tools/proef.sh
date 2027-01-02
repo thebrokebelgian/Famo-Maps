@@ -58,4 +58,12 @@ tik "Rijrichting boven"; doe niets nav-richting
 doe schuif nav-schuiven
 tik "Centreren op mijn locatie"; doe niets nav-centreren
 doe stop gestopt; sleep 2; doe niets na-stop
+# Nog eens, nu met een gekende positie
+adb emu geo fix 4.4420 51.2062 10 8 >/dev/null
+tik "Centreren op mijn locatie"; sleep 4; doe niets pos-centreren
+doe draai pos-draaien
+tik "Noorden boven"; doe niets pos-noord
+tik "Rijrichting boven"; doe niets pos-richting
+doe draai pos-draaien2
+tik "Noorden boven"; doe niets pos-noord2; foto h-pos
 echo "leeft: $(adb shell pidof $P)"; adb logcat -b crash -d | tail -20
